@@ -1,0 +1,19 @@
+"use client";
+import Link from "next/link";
+import {useRouter} from "next/navigation";
+import {useState,type FormEvent} from "react";
+import {ArrowRight,Search,MapPin,ShieldCheck,CreditCard,CarFront} from "lucide-react";
+import {useStore} from "../shared/Store";
+import {VehicleCard} from "../shared/UI";
+
+export function PublicHome(){
+ const {db}=useStore(),router=useRouter();
+ const [branch,setBranch]=useState("b1"),[start,setStart]=useState(""),[end,setEnd]=useState("");
+ const banner=db.banner;
+ function find(e:FormEvent){e.preventDefault();router.push(`/customer/tim-xe?branch=${branch}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)}
+ return <><section className="hero"><div className="container hero-layout"><div className="hero-copy"><span className="eyebrow">TN DRIVE · DỊCH VỤ THUÊ XE</span><h1>{banner.enabled?banner.heading:"Thuê xe dễ dàng. Chủ động hành trình."}</h1><p>{banner.enabled?banner.subtitle:"Chọn xe phù hợp, đặt cọc trực tuyến và nhận xe tại chi nhánh."}</p><div className="hero-buttons"><Link href="/customer/tim-xe" className="btn">Khám phá xe <ArrowRight size={18}/></Link><Link className="btn btn-secondary" href="/customer/dat-xe-nhanh">Đặt nhanh không cần tài khoản</Link></div><div className="trust"><span><ShieldCheck size={17}/> Thủ tục minh bạch</span><span><CreditCard size={17}/> Cọc 30%</span><span><CarFront size={17}/> Thuê tự lái / có tài xế</span></div></div><div className="hero-image"><img src={banner.image} alt={"Ảnh quảng cáo xe TN DRIVE"} onError={e=>{e.currentTarget.style.display="none"}}/><div className="hero-floating"><b>TN DRIVE</b><span>Di chuyển theo cách của bạn</span></div></div></div></section>
+ <div className="container hero-search"><form onSubmit={find}><label>Chi nhánh nhận xe<select value={branch} onChange={e=>setBranch(e.target.value)}>{db.branches.filter(b=>b.active).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label>Ngày giờ nhận<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Ngày giờ trả<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)} required/></label><button className="btn" type="submit"><Search size={17}/> Tìm xe trống</button></form></div>
+ <section className="container public-section"><div className="section-head"><div><span className="eyebrow">PHƯƠNG TIỆN NỔI BẬT</span><h2>Xe phù hợp với mọi hành trình</h2><p>Ảnh xe và giá mang tính minh họa cho frontend demo.</p></div><Link className="text-link" href="/customer/tim-xe">Xem tất cả <ArrowRight size={16}/></Link></div><div className="car-grid">{db.vehicles.filter(v=>v.status==="ready").slice(0,3).map(v=><VehicleCard key={v.id} vehicle={v} onPick={id=>router.push("/customer/chi-tiet-xe?xe="+id)}/>)}</div></section>
+ <section className="process-section"><div className="container"><div className="section-head"><div><span className="eyebrow">QUY TRÌNH THUÊ XE</span><h2>Rõ ràng từ đặt chỗ đến trả xe</h2></div></div><div className="process-grid">{[["01","Tìm và chọn xe","Kiểm tra lịch xe tại bãi nhận theo ngày giờ."],["02","Giữ xe và đặt cọc","Hệ thống giữ xe 10 phút; cọc trước 30%."],["03","Duyệt hồ sơ & nhận xe","Nhân viên xác minh KYC, thu 70%, bàn giao xe."],["04","Trả xe và hoàn tất","Đối chiếu hiện trạng, thanh toán phụ phí nếu có."]].map(x=><div key={x[0]} className="process-card"><b>{x[0]}</b><h3>{x[1]}</h3><p>{x[2]}</p></div>)}</div></div></section>
+ <section className="container public-section"><div className="section-head"><div><span className="eyebrow">HỆ THỐNG BÃI XE</span><h2>Nhận xe tại chi nhánh thuận tiện</h2></div><Link className="text-link" href="/customer/chi-nhanh">Danh sách chi nhánh <ArrowRight size={16}/></Link></div><div className="branch-strip">{db.branches.filter(b=>b.active).map(b=><div className="branch-strip-card" key={b.id}><MapPin size={22}/><div><b>{b.name}</b><p>{b.address}</p></div></div>)}</div></section></>;
+}

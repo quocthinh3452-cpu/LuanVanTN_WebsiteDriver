@@ -1,0 +1,60 @@
+"use client";
+import React,{useEffect,useRef,useState} from "react";
+import Link from "next/link";
+import { ArrowRight,Search,Plus,X,Check,AlertTriangle,Pencil,Trash2,Eye,MoveRight,Ban,RotateCcw,FileDown,ClipboardCheck,MessageSquare,Clock,Send,CheckCircle2,XCircle,ShieldCheck,Download,UserRound,Settings2,Star,ChevronRight } from "lucide-react";
+import { money,dt,bookingStatus,vehicleStatus } from "@/lib/rules";
+import type { Booking,Vehicle } from "@/lib/types";
+export const Logo=({light=false}:{light?:boolean})=><Link className={"logo "+(light?"light":"")} href="/"><span className="logo-mark">TN</span><span className="logo-word">DRIVE<small>RENTAL & MOBILITY</small></span></Link>;
+export const Button=({children,onClick,type="button",secondary=false,disabled=false}:{children:React.ReactNode;onClick?:()=>void;type?:"button"|"submit";secondary?:boolean;disabled?:boolean})=><button type={type} className={"btn "+(secondary?"btn-secondary":"")} onClick={onClick} disabled={disabled}>{children}</button>;
+export const Heading=({eyebrow,title,desc,actions}:{eyebrow?:string;title:string;desc?:string;actions?:React.ReactNode})=><div className="page-head"><div>{eyebrow&&<span className="eyebrow">{eyebrow}</span>}<h1>{title}</h1>{desc&&<p>{desc}</p>}</div>{actions&&<div className="head-actions">{actions}</div>}</div>;
+export const Panel=({title,subtitle,children,action,className=""}:{title?:string;subtitle?:string;children:React.ReactNode;action?:React.ReactNode;className?:string})=><section className={"panel "+className}>{(title||action)&&<div className="panel-head"><div>{title&&<h2>{title}</h2>}{subtitle&&<p>{subtitle}</p>}</div>{action}</div>}{children}</section>;
+export const Field=({label,name,type="text",required=false,placeholder,defaultValue,min,max,step,readOnly=false}:{label:string;name:string;type?:string;required?:boolean;placeholder?:string;defaultValue?:string|number;min?:string|number;max?:string|number;step?:string;readOnly?:boolean})=><label className="field"><span>{label}{required&&<b> *</b>}</span><input name={name} type={type} required={required} placeholder={placeholder||"Nhập "+label.toLowerCase()} defaultValue={defaultValue} min={min} max={max} step={step} readOnly={readOnly}/></label>;
+export const Select=({label,name,options,defaultValue,required=false}:{label:string;name:string;options:Array<{value:string;label:string}>;defaultValue?:string;required?:boolean})=><label className="field"><span>{label}{required&&<b> *</b>}</span><select name={name} defaultValue={defaultValue} required={required}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
+export const Textarea=({label,name,required=false,defaultValue,placeholder}:{label:string;name:string;required?:boolean;defaultValue?:string;placeholder?:string})=><label className="field"><span>{label}{required&&<b> *</b>}</span><textarea name={name} required={required} defaultValue={defaultValue} placeholder={placeholder||"Nhập "+label.toLowerCase()}/></label>;
+export const Upload=({label,name,required=false,multiple=false,accept=".jpg,.jpeg,.png"}:{label:string;name:string;required?:boolean;multiple?:boolean;accept?:string})=><label className="field"><span>{label}{required&&<b> *</b>}</span><input name={name} type="file" accept={accept} required={required} multiple={multiple}/><small>JPG/PNG • tối đa 5MB mỗi ảnh. Demo chỉ lưu tên tệp.</small></label>;
+export const Pill=({children,tone="blue"}:{children:React.ReactNode;tone?:"blue"|"green"|"orange"|"red"|"gray"})=><span className={"pill "+tone}>{children}</span>;
+export const Notice=({children,type="info"}:{children:React.ReactNode;type?:"info"|"warning"|"success"})=><div className={"notice "+type}>{type==="warning"?<AlertTriangle size={19}/>:<Check size={19}/>}<div>{children}</div></div>;
+export const Empty=({title="Chưa có dữ liệu",desc}:{title?:string;desc?:string})=><div className="empty"><Search size={28}/><b>{title}</b>{desc&&<p>{desc}</p>}</div>;
+export const VehicleCard=({vehicle,onPick}:{vehicle:Vehicle;onPick:(id:string)=>void})=><article className="car-card"><div className="car-photo"><img src={vehicle.image} alt={"Ảnh minh họa xe "+vehicle.name}/><span className="available">Xe đang hiển thị</span></div><div className="car-detail"><div className="car-title"><h3>{vehicle.name}</h3><span>★ 4.8</span></div><p>{vehicle.seats} chỗ · {vehicle.category} · {vehicle.brand}</p><small>Biển số: {vehicle.plate}</small><div className="car-bottom"><div><b>{money(vehicle.pricePerDay)}</b><small> / ngày</small></div><Button onClick={()=>onPick(vehicle.id)}>Chi tiết <ArrowRight size={16}/></Button></div></div></article>;
+export const BookingBadge=({booking}:{booking:Booking})=><Pill tone={booking.status==="cancelled"?"red":booking.status==="completed"?"green":booking.status==="holding"?"orange":"blue"}>{bookingStatus[booking.status]}</Pill>;
+export const VehicleBadge=({vehicle}:{vehicle:Vehicle})=><Pill tone={vehicle.status==="ready"?"green":vehicle.status==="maintenance"?"red":vehicle.status==="cleaning"?"orange":"blue"}>{vehicleStatus[vehicle.status]}</Pill>;
+export const DataTable=({headers,rows}:{headers:string[];rows:React.ReactNode[][]})=><div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table>{rows.length===0&&<Empty/>}</div>;
+export const MetricGrid=({items}:{items:{label:string;value:string;detail?:string}[]})=><div className="metric-grid">{items.map((m,i)=><div className="metric" key={m.label}><div className="metric-glyph">{["↗","✓","▥","◷"][i%4]}</div><span>{m.label}</span><strong>{m.value}</strong><small>{m.detail||"Dữ liệu minh họa"}</small></div>)}</div>;
+
+// Nút biểu tượng nhất quán: trên bảng chỉ hiển thị icon, nhưng vẫn có tooltip, nhãn cho screen reader.
+export type ActionName="add"|"edit"|"delete"|"cancel"|"view"|"transfer"|"lock"|"unlock"|"download"|"approve"|"message"|"check"|"clock"|"send"|"reset"|"profile"|"settings"|"review";
+const actionIcons={add:Plus,edit:Pencil,delete:Trash2,cancel:XCircle,view:Eye,transfer:MoveRight,lock:Ban,unlock:RotateCcw,download:FileDown,approve:ClipboardCheck,message:MessageSquare,check:CheckCircle2,clock:Clock,send:Send,reset:RotateCcw,profile:UserRound,settings:Settings2,review:Star};
+export function ActionIcon({action,label,onClick,disabled=false,showLabel=false,destructive=false}:{action:ActionName;label:string;onClick:()=>void;disabled?:boolean;showLabel?:boolean;destructive?:boolean}){
+ const Glyph=actionIcons[action];
+ return <button type="button" className={"action-icon "+(showLabel?"with-label ":"")+(destructive?"danger":"")} title={label} aria-label={label} onClick={onClick} disabled={disabled}><Glyph size={17} strokeWidth={2}/>{showLabel&&<span>{label}</span>}</button>;
+}
+export function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){
+ const closeRef=useRef<HTMLButtonElement>(null);
+ const currentClose=useRef(onClose);
+ useEffect(()=>{currentClose.current=onClose;},[onClose]);
+ useEffect(()=>{
+  const prev=document.body.style.overflow;document.body.style.overflow="hidden";
+  const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape")currentClose.current();};
+  window.addEventListener("keydown",onKey);closeRef.current?.focus();
+  return ()=>{document.body.style.overflow=prev;window.removeEventListener("keydown",onKey);};
+ },[]);
+ return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-head"><div><span className="modal-kicker">TN DRIVE · THAO TÁC</span><h2>{title}</h2></div><button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Đóng cửa sổ"><X size={20}/></button></div><div className="modal-content">{children}</div></div></div>;
+}
+// Self-contained popup: tránh render biểu mẫu dài trên trang danh sách.
+export function FormPopup({title,trigger,description,children,open,onOpenChange,kind="add",disabled=false}:{title:string;trigger:string;description?:string;children:React.ReactNode;open?:boolean;onOpenChange?:(open:boolean)=>void;kind?:"add"|"edit"|"settings";disabled?:boolean}){
+ const [localOpen,setLocalOpen]=useState(false);
+ const shown=open===undefined?localOpen:open;
+ const change=(v:boolean)=>{if(open===undefined)setLocalOpen(v);onOpenChange?.(v);};
+ const changeRef=useRef(change);
+ useEffect(()=>{changeRef.current=change;});
+ useEffect(()=>{if(!shown)return;
+  // Only a confirmed successful application mutation closes the popup. Failed validations keep it open.
+  const saved=()=>changeRef.current(false);
+  window.addEventListener("tndrive:form-success",saved);
+  return ()=>window.removeEventListener("tndrive:form-success",saved);
+ },[shown]);
+ const Glyph=kind==="edit"?Pencil:kind==="settings"?Settings2:Plus;
+ return <div className="form-popup-launch"><div className="form-popup-row"><div className="form-popup-copy"><p>{description||"Thông tin được chỉnh sửa trong cửa sổ riêng để trang quản lý gọn và dễ theo dõi."}</p></div><button type="button" className="btn popup-create-btn" onClick={()=>change(true)} disabled={disabled}><Glyph size={17}/>{trigger}</button></div>{shown&&<Modal title={title} onClose={()=>change(false)}>{children}</Modal>}</div>;
+}
+export const FormActions=({label="Lưu thông tin",onCancel}:{label?:string;onCancel?:()=>void})=><div className="form-actions">{onCancel&&<Button secondary onClick={onCancel}>Hủy</Button>}<Button type="submit"><Check size={17}/>{label}</Button></div>;
+export const formatBooking=(b:Booking)=>`${b.id} · ${dt(b.start)} – ${dt(b.end)}`;

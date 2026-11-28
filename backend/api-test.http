@@ -1,0 +1,59 @@
+### TN DRIVE — dùng IntelliJ HTTP Client; thay credentials mẫu bằng thông tin thật.
+@host = http://localhost:8080
+@adminPhone = 0901234567
+@adminPassword = CHANGE_ME
+@customerPhone = 0902345678
+@customerPassword = CHANGE_ME
+@staffPhone = 0903456789
+@staffPassword = CHANGE_ME
+@managerPhone = 0904567890
+@managerPassword = CHANGE_ME
+
+### 1. Health
+GET {{host}}/actuator/health
+
+### 2. Chi nhánh (public)
+GET {{host}}/api/public/branches
+
+### 3. Đăng ký Customer
+POST {{host}}/api/public/register
+Content-Type: application/json
+
+{"name":"Khach TN Drive","phone":"{{customerPhone}}","password":"{{customerPassword}}"}
+
+### 4. Admin tạo chi nhánh
+POST {{host}}/api/admin/branches
+Authorization: Basic {{adminPhone}} {{adminPassword}}
+Content-Type: application/json
+
+{"name":"TN DRIVE Binh Tan","address":"TP Ho Chi Minh","phone":"0905555555"}
+
+### 5. Admin tạo nhân viên (branchId thực tế)
+POST {{host}}/api/admin/employees
+Authorization: Basic {{adminPhone}} {{adminPassword}}
+Content-Type: application/json
+
+{"name":"Nhan vien 1","phone":"{{staffPhone}}","password":"{{staffPassword}}","role":"nhan_vien","branchId":1}
+
+### 6. Admin tạo Manager (branchId thực tế)
+POST {{host}}/api/admin/employees
+Authorization: Basic {{adminPhone}} {{adminPassword}}
+Content-Type: application/json
+
+{"name":"Quan ly 1","phone":"{{managerPhone}}","password":"{{managerPassword}}","role":"quan_ly","branchId":1}
+
+### 7. Customer xem đơn
+GET {{host}}/api/customer/bookings
+Authorization: Basic {{customerPhone}} {{customerPassword}}
+
+### 8. Staff xem KYC chờ duyệt
+GET {{host}}/api/staff/kyc/pending?branchId=1
+Authorization: Basic {{staffPhone}} {{staffPassword}}
+
+### 9. Manager xem phạt nguội
+GET {{host}}/api/manager/fines?branchId=1
+Authorization: Basic {{managerPhone}} {{managerPassword}}
+
+### 10. Admin xem toàn bộ chi nhánh
+GET {{host}}/api/admin/branches
+Authorization: Basic {{adminPhone}} {{adminPassword}}
