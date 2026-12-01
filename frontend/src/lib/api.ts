@@ -1,0 +1,190 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+
+export function makeBasicAuth(phone: string, password: string) {
+  return "Basic " + btoa(`${phone}:${password}`);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { authHeader?: string } = {}
+): Promise<T> {
+  const { authHeader, headers, ...rest } = options;
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    headers: {
+      "Content-Type": "application/json",
+      ...(authHeader ? { Authorization: authHeader } : {}),
+      ...(headers || {}),
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || data?.message || `Lỗi kết nối (${res.status})`);
+  }
+  return data as T;
+}
+
+export interface ApiUserMe {
+  id: number;
+  name: string;
+  phone: string;
+  role: "khach_hang" | "nhan_vien" | "quan_ly" | "quan_tri";
+  branchId: number | null;
+}
+
+export interface ApiBranch {
+  id: number;
+  name: string;
+  address: string;
+  phone: string;
+  active: boolean;
+}
+
+export const tnDriveApi = {
+  // Public
+  branches: () => apiFetch<ApiBranch[]>("/api/public/branches"),
+  availableVehicles: (branchId: number, from: string, to: string) =>
+    apiFetch<any[]>(
+      `/api/public/vehicles/available?branchId=${branchId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+    ),
+  register: (name: string, phone: string, password: string) =>
+    apiFetch<{ customerId: number }>("/api/public/register", {
+      method: "POST",
+      body: JSON.stringify({ name, phone, password }),
+    }),
+  quickBooking: (payload: {
+    name: string;
+    phone: string;
+    tempPassword: string;
+    vehicleId: number;
+    from: string;
+    to: string;
+    licensePhotoUrl: string;
+  }) =>
+    apiFetch<{ bookingId: number; total: number; deposit: number; expiresAt: string }>(
+      "/api/public/quick-booking",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // Auth & Profile (chi dung SDT)
+  me: (authHeader: string) => apiFetch<ApiUserMe>("/api/auth/me", { authHeader }),
+  updateProfile: (authHeader: string, payload: { name: string; newPassword?: string }) =>
+    apiFetch<{ status: string }>("/api/auth/profile", {
+      method: "PUT",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+
+  // Customer
+  myBookings: (authHeader: string) => apiFetch<any[]>("/api/customer/bookings", { authHeader }),
+  myBookingDetails: (authHeader: string) =>
+    apiFetch<any[]>("/api/customer/bookings/detail", { authHeader }),
+  submitKyc: (
+    authHeader: string,
+    payload: {
+      soCccd: string;
+      soGplx: string;
+      ngayHetHanGplx: string;
+      anhCccdTruocUrl: string;
+      anhCccdSauUrl: string;
+      anhGplxUrl: string;
+    }
+  ) =>
+    apiFetch<{ status: string }>("/api/customer/kyc", {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+  holdBooking: (authHeader: string, vehicleId: number, from: string, to: string) =>
+    apiFetch<{ bookingId: number; total: number; deposit: number; expiresAt: string }>(
+      "/api/customer/bookings/holds",
+      {
+        method: "POST",
+        authHeader,
+        body: JSON.stringify({ vehicleId, from, to }),
+      }
+    ),
+  payDeposit: (authHeader: string, bookingId: number, method: string, txCode: string) =>
+    apiFetch<{ bookingId: number; status: string }>(`/api/customer/bookings/${bookingId}/deposit`, {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify({ method, txCode }),
+    }),
+  cancelBooking: (authHeader: string, bookingId: number) =>
+    apiFetch<{ bookingId: number; status: string }>(`/api/customer/bookings/${bookingId}/cancel`, {
+      method: "POST",
+      authHeader,
+    }),
+  reviewTrip: (
+    authHeader: string,
+    bookingId: number,
+    payload: { rating: number; comment?: string; photoUrl?: string }
+  ) =>
+    apiFetch<{ bookingId: number; rating: number }>(`/api/customer/bookings/${bookingId}/review`, {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+
+  // Staff
+  staffBookings: (authHeader: string, branchId: number) =>
+    apiFetch<any[]>(`/api/staff/bookings?branchId=${branchId}`, { authHeader }),
+  staffSchedule: (authHeader: string) => apiFetch<any[]>("/api/staff/schedule", { authHeader }),
+  staffVehicles: (authHeader: string, branchId: number) =>
+    apiFetch<any[]>(`/api/staff/vehicles?branchId=${branchId}`, { authHeader }),
+  pendingKyc: (authHeader: string, branchId: number) =>
+    apiFetch<any[]>(`/api/staff/kyc/pending?branchId=${branchId}`, { authHeader }),
+  approveKyc: (authHeader: string, customerId: number, branchId: number) =>
+    apiFetch<any>(`/api/staff/kyc/${customerId}/approve?branchId=${branchId}`, {
+      method: "POST",
+      authHeader,
+    }),
+  rejectKyc: (authHeader: string, customerId: number, branchId: number, reason: string) =>
+    apiFetch<any>(`/api/staff/kyc/${customerId}/reject?branchId=${branchId}`, {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify({ reason }),
+    }),
+  checkIn: (
+    authHeader: string,
+    bookingId: number,
+    payload: { soKm: number; nhienLieu: number; collectedBalance: number; photoUrl: string }
+  ) =>
+    apiFetch<any>(`/api/staff/bookings/${bookingId}/checkin`, {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+  checkOut: (
+    authHeader: string,
+    bookingId: number,
+    payload: {
+      soKm: number;
+      nhienLieu: number;
+      returnAt: string;
+      damage: boolean;
+      extraFee: number;
+      refund: number;
+      photoUrl: string;
+    }
+  ) =>
+    apiFetch<any>(`/api/staff/bookings/${bookingId}/checkout`, {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+  updateVehicleCondition: (
+    authHeader: string,
+    vehicleId: number,
+    payload: { status: string; soKm: number; nhienLieu: number; reason?: string }
+  ) =>
+    apiFetch<any>(`/api/staff/vehicles/${vehicleId}/condition`, {
+      method: "PATCH",
+      authHeader,
+      body: JSON.stringify(payload),
+    }),
+};
