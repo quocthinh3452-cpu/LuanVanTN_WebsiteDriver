@@ -1,4 +1,4 @@
-package tndrive.infrastructure.persistence.operations;
+package tndrive.infrastructure.persistence;
 import java.util.*;
 import java.time.*;
 import java.math.BigDecimal;

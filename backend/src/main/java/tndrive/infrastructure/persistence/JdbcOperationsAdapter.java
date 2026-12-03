@@ -1,11 +1,11 @@
-package tndrive.infrastructure.persistence.operations;
+package tndrive.infrastructure.persistence;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tndrive.application.usecase.AccountUseCases;
 import org.springframework.stereotype.Repository;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import tndrive.application.port.operations.OperationsPort;
-import tndrive.domain.operations.Operator;
+import tndrive.application.port.OperationsPort;
+import tndrive.domain.Operator;
 @Repository
 public class JdbcOperationsAdapter extends SqlSupport implements OperationsPort {
     private final OperationsQueries queries;

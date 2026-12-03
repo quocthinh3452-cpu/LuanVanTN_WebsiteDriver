@@ -1,4 +1,4 @@
-package tndrive.api.operations.staff;
+package tndrive.api.staff;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;

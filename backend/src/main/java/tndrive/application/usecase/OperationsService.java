@@ -1,8 +1,8 @@
-package tndrive.application.usecase.operations;
+package tndrive.application.usecase;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tndrive.application.port.operations.OperationsPort;
+import tndrive.application.port.OperationsPort;
 @Service
 public class OperationsService {
     private final OperationsPort port;

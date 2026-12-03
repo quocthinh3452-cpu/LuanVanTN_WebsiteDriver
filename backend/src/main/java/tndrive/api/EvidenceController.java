@@ -1,9 +1,9 @@
-package tndrive.api.operations;
+package tndrive.api;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import tndrive.application.usecase.MediaUseCases;
-import tndrive.application.usecase.operations.OperationsService;
+import tndrive.application.usecase.OperationsService;
 import java.util.*;
 @RestController
 @RequestMapping({"/api/manager/evidence","/api/admin/evidence"})

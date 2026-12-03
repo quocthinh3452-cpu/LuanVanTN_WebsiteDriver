@@ -1,4 +1,4 @@
-package tndrive.infrastructure.persistence.operations;
+package tndrive.infrastructure.persistence;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;

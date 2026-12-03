@@ -1,10 +1,10 @@
-package tndrive.infrastructure.persistence.operations;
+package tndrive.infrastructure.persistence;
 import java.util.*;
 import java.time.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tndrive.application.usecase.AccountUseCases;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import tndrive.domain.operations.Operator;
+import tndrive.domain.Operator;
 final class OperationsCommands extends SqlSupport {
     private final AccountUseCases accounts;
     OperationsCommands(JdbcTemplate db,ObjectMapper json,AccountUseCases accounts){super(db,json);this.accounts=accounts;}

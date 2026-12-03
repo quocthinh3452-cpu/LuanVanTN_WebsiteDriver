@@ -1,6 +1,6 @@
-package tndrive.application.port.operations;
+package tndrive.application.port;
 import java.util.Map;
-import tndrive.domain.operations.Operator;
+import tndrive.domain.Operator;
 public interface OperationsPort {
     Operator operator(String phone);
     Map<String,Object> snapshot(Operator actor);

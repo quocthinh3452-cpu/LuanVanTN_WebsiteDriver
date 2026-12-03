@@ -13,8 +13,8 @@ import tndrive.domain.Fine;
 @RestController @RequestMapping("/api/manager/fines")
 public class ManagerController {
     private final FineUseCases fines;
-    private final tndrive.application.usecase.operations.OperationsService operations;
-    public ManagerController(FineUseCases fines,tndrive.application.usecase.operations.OperationsService operations){this.fines=fines;this.operations=operations;}
+    private final tndrive.application.usecase.OperationsService operations;
+    public ManagerController(FineUseCases fines,tndrive.application.usecase.OperationsService operations){this.fines=fines;this.operations=operations;}
     public record FineResponse(long id,long bookingId,String noticeCode,BigDecimal amount,
                                String paymentStatus,LocalDateTime violationAt) {
         static FineResponse from(Fine f){return new FineResponse(f.id(),f.bookingId(),f.noticeCode(),f.amount(),f.paymentStatus(),f.violationAt());}

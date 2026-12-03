@@ -67,6 +67,7 @@ public class StaffController {
             String gplxPhoto,
             String kycStatus,
             String kycReason,
+            String licenseClass,
             Object checkinKm,
             Object checkinFuel,
             Object checkinAt,
@@ -105,6 +106,8 @@ public class StaffController {
                                  @PathVariable long customerId,
                                  @RequestParam long branchId,
                                  @Valid @RequestBody RejectRequest r) {
+        assertBranch(auth,branchId);
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND ma_chi_nhanh=? AND trang_thai='da_coc'",Integer.class,customerId,branchId)==0)throw new SecurityException("Khách không có đơn chờ duyệt tại chi nhánh");
         Long staffId = jdbc.queryForObject(
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
         jdbc.update("""
@@ -120,6 +123,16 @@ public class StaffController {
         return new StatusResponse("tu_choi");
     }
 
+    private void assertBranch(Authentication auth,long branch) {
+        Integer allowed=jdbc.queryForObject("SELECT COUNT(*) FROM nhan_su_chi_nhanh n JOIN tai_khoan t USING(ma_tai_khoan) WHERE t.so_dien_thoai=? AND n.ma_chi_nhanh=? AND n.dang_lam_viec=1",Integer.class,auth.getName(),branch);
+        if(allowed==null||allowed==0)throw new SecurityException("Ngoài phạm vi chi nhánh");
+    }
+    private void assertOrder(Authentication auth,long booking) {
+        assertBranch(auth,jdbc.queryForObject("SELECT ma_chi_nhanh FROM don_thue WHERE ma_don=?",Long.class,booking));
+        Integer allowed=jdbc.queryForObject("SELECT COUNT(*) FROM don_thue d JOIN tai_khoan t ON t.so_dien_thoai=? WHERE d.ma_don=? AND (d.ma_nhan_vien_giao_nhan IS NULL OR d.ma_nhan_vien_giao_nhan=t.ma_tai_khoan)",Integer.class,auth.getName(),booking);
+        if(allowed==null||allowed==0)throw new SecurityException("Đơn đã phân công nhân viên khác");
+    }
+
     // 4. Lay danh sach don thue + thong tin KYC + bien ban giao nhan theo chi nhanh
     @GetMapping("/bookings")
     public List<StaffBookingItem> branchBookings(Authentication auth,
@@ -133,9 +146,11 @@ public class StaffController {
                 WHERE tk.so_dien_thoai = ? AND ns.dang_lam_viec = 1
                 LIMIT 1
                 """, Long.class, auth.getName());
-            targetBranch = list.isEmpty() ? 1L : list.get(0);
+            if(list.isEmpty())throw new SecurityException("Chưa được phân chi nhánh");
+            targetBranch=list.get(0);
         }
 
+        assertBranch(auth,targetBranch);
         return jdbc.query("""
             SELECT d.ma_don, d.ma_khach_hang, d.ma_xe, d.ma_chi_nhanh,
                    d.hinh_thuc, d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
@@ -143,7 +158,7 @@ public class StaffController {
                    d.tong_tien, d.tien_coc, d.trang_thai, d.ngay_dat,
                    tk.ho_ten, tk.so_dien_thoai,
                    x.dong_xe, x.bien_so, x.so_km, x.nhien_lieu_phan_tram, x.trang_thai AS xe_trang_thai,
-                   k.so_cccd, k.so_gplx, k.ngay_het_han_gplx,
+                   k.so_cccd, k.so_gplx, k.ngay_het_han_gplx, tk.hang_gplx,
                    k.anh_cccd_truoc_url, k.anh_gplx_url, k.trang_thai AS kyc_trang_thai, k.ly_do_tu_choi,
                    bbg.so_km AS checkin_km, bbg.nhien_lieu_phan_tram AS checkin_fuel, bbg.thoi_gian AS checkin_at,
                    bbn.so_km AS checkout_km, bbn.nhien_lieu_phan_tram AS checkout_fuel, bbn.thoi_gian AS checkout_at
@@ -185,6 +200,7 @@ public class StaffController {
                 rs.getString("anh_gplx_url"),
                 rs.getString("kyc_trang_thai"),
                 rs.getString("ly_do_tu_choi"),
+                rs.getString("hang_gplx"),
                 rs.getObject("checkin_km"),
                 rs.getObject("checkin_fuel"),
                 rs.getObject("checkin_at"),
@@ -205,11 +221,12 @@ public class StaffController {
     public BookingStatusResponse checkIn(Authentication auth,
                                          @PathVariable long bookingId,
                                          @Valid @RequestBody CheckInRequest r) {
+        assertOrder(auth,bookingId);
         Long staffId = jdbc.queryForObject(
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
 
         var rows = jdbc.queryForList("""
-            SELECT d.ma_xe, d.trang_thai, x.so_km AS currentKm
+            SELECT d.ma_xe, d.trang_thai, d.tong_tien,d.tien_coc,x.so_km AS currentKm
             FROM don_thue d JOIN xe x ON x.ma_xe = d.ma_xe
             WHERE d.ma_don = ? FOR UPDATE
             """, bookingId);
@@ -223,6 +240,8 @@ public class StaffController {
             throw new IllegalArgumentException("So km ban giao khong duoc nho hon km hien tai cua xe");
         }
 
+        BigDecimal expected=((BigDecimal)row.get("tong_tien")).subtract((BigDecimal)row.get("tien_coc"));
+        if(r.collectedBalance().compareTo(expected)!=0)throw new IllegalArgumentException("Chưa thu đúng số tiền còn lại");
         if (r.collectedBalance().compareTo(BigDecimal.ZERO) > 0) {
             jdbc.update("""
                 INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
@@ -262,6 +281,7 @@ public class StaffController {
     public BookingStatusResponse checkOut(Authentication auth,
                                           @PathVariable long bookingId,
                                           @Valid @RequestBody CheckOutRequest r) {
+        assertOrder(auth,bookingId);
         Long staffId = jdbc.queryForObject(
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
 
@@ -353,7 +373,8 @@ public class StaffController {
 
     // 8. Lay toan bo danh sach xe tai chi nhanh (gom san_sang, dang_thue, can_ve_sinh, bao_duong)
     @GetMapping("/vehicles")
-    public List<StaffVehicleItem> branchVehicles(@RequestParam long branchId) {
+    public List<StaffVehicleItem> branchVehicles(Authentication auth,@RequestParam long branchId) {
+        assertBranch(auth,branchId);
         return jdbc.query("""
             SELECT ma_xe, bien_so, dong_xe, so_cho, gia_theo_ngay, so_km, nhien_lieu_phan_tram, trang_thai, ma_chi_nhanh
             FROM xe
@@ -376,12 +397,16 @@ public class StaffController {
     public record VehicleConditionRequest(@NotBlank String status,
                                           @Min(0) int soKm,
                                           @Min(0) @Max(100) int nhienLieu,
-                                          String reason) {}
+                                          String reason, String photoUrl) {}
 
     @PatchMapping("/vehicles/{vehicleId}/condition")
     @Transactional
-    public BookingStatusResponse updateVehicleCondition(@PathVariable long vehicleId,
+    public BookingStatusResponse updateVehicleCondition(Authentication auth,@PathVariable long vehicleId,
                                                         @Valid @RequestBody VehicleConditionRequest r) {
+        assertBranch(auth,jdbc.queryForObject("SELECT ma_chi_nhanh FROM xe WHERE ma_xe=?",Long.class,vehicleId));
+        if(!java.util.Set.of("san_sang","can_ve_sinh","bao_duong").contains(r.status()))throw new IllegalArgumentException("Trạng thái xe không hợp lệ");
+        if("bao_duong".equals(r.status())&&(r.reason()==null||r.reason().isBlank()||r.photoUrl()==null||!r.photoUrl().startsWith("https://")))throw new IllegalArgumentException("Cần lý do và ảnh sự cố");
+        if("san_sang".equals(r.status())&&jdbc.queryForObject("SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe=? AND trang_thai IN ('du_kien','dang_lam')",Integer.class,vehicleId)>0)throw new IllegalArgumentException("Xe còn lịch bảo dưỡng");
         int updated = jdbc.update("""
             UPDATE xe
             SET trang_thai = ?, so_km = ?, nhien_lieu_phan_tram = ?
@@ -392,9 +417,9 @@ public class StaffController {
         }
         if ("bao_duong".equals(r.status()) && r.reason() != null && !r.reason().isBlank()) {
             jdbc.update("""
-                INSERT INTO lich_bao_duong (ma_xe, bat_dau, ket_thuc, ly_do, trang_thai)
-                VALUES (?, NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY), ?, 'dang_lam')
-                """, vehicleId, r.reason().trim());
+                INSERT INTO lich_bao_duong (ma_xe, bat_dau, ket_thuc, ly_do, trang_thai, anh_minh_chung_url)
+                VALUES (?, NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY), ?, 'dang_lam', ?)
+                """, vehicleId, r.reason().trim(),r.photoUrl());
         }
         return new BookingStatusResponse(vehicleId, r.status());
     }

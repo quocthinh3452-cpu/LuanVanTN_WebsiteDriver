@@ -1,4 +1,4 @@
-package tndrive.domain.operations;
+package tndrive.domain;
 public record Operator(long id, String role, Long branchId) {
     public boolean admin(){ return "quan_tri".equals(role); }
     public long branch(){ if(branchId==null) throw new SecurityException("Chưa được phân chi nhánh"); return branchId; }

@@ -1,8 +1,8 @@
-package tndrive.infrastructure.persistence.operations;
+package tndrive.infrastructure.persistence;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import tndrive.domain.operations.Operator;
+import tndrive.domain.Operator;
 final class OperationsQueries extends SqlSupport {
     OperationsQueries(JdbcTemplate db,ObjectMapper json){super(db,json);}
     private List<Map<String,Object>> scoped(Operator a,String sql,String column){return a.admin()?rows(sql):rows(sql+" AND "+column+"=?",a.branch());}
