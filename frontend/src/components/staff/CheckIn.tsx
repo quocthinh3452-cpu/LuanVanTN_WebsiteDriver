@@ -4,6 +4,7 @@ import { useScope, str, num } from "../shared/helpers";
 import { useStore } from "../shared/Store";
 import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup } from "../shared/UI";
 import { dt, getPhoto, isImage, nowValue } from "@/lib/rules";
+import {uploadImage} from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 import { mergeStaffApiBookings } from "./KycReview";
 
@@ -60,12 +61,14 @@ export function StaffCheckin() {
 
     setSubmitting(true);
     try {
-      if (authHeader && /^\d+$/.test(b.id)) {
+      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded=await uploadImage(authHeader,photo!,"condition");
+      {
         await tnDriveApi.checkIn(authHeader, Number(b.id), {
           soKm: km,
           nhienLieu: fuel,
           collectedBalance: collected,
-          photoUrl: `/uploads/checkin/${photo!.name}`,
+          photoUrl: uploaded,
         });
       }
 
@@ -73,12 +76,12 @@ export function StaffCheckin() {
         ...d,
         bookings: d.bookings.map((x) =>
           x.id === b.id
-            ? { ...x, status: "rented" as const, checkin: { km, fuel, photo: photo!.name, collected, otp, at: nowValue() } }
+            ? { ...x, status: "rented" as const, checkin: { km, fuel, photo: uploaded, collected, otp, at: nowValue() } }
             : x
         ),
         vehicles: d.vehicles.map((v) => (v.id === car.id ? { ...v, status: "rented" as const, km, fuel } : v)),
       }));
-      toast("Bàn giao thành công vào MySQL, đơn chuyển sang Đang thuê.");
+      toast("Bàn giao thành công. Đơn chuyển sang trạng thái Đang thuê.");
       setId("");
       form.reset();
     } catch (err: any) {
@@ -123,7 +126,7 @@ export function StaffCheckin() {
               <Field name="collected" label="Số tiền 70% đã thu" type="number" defaultValue={b.balance} min={0} required />
               <div className="notice-container">
                 <Notice type="warning">
-                  Xác nhận mã OTP demo <b>123456</b> để lập biên bản bàn giao.
+                  Chế độ xác nhận nội bộ dùng mã cố định <b>123456</b>; không phải OTP gửi cho khách hàng.
                 </Notice>
               </div>
               <Field name="otp" label="Mã OTP xác nhận khách" required />

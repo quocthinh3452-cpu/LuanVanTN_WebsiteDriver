@@ -1,5 +1,6 @@
 "use client";
 import type {Screen} from "@/lib/types";
+import {AccountProfile} from "../shared/AccountProfile";
 import {PublicHome} from "./PublicHome";
 import {SearchCars} from "./SearchCars";
 import {DetailCar} from "./DetailCar";
@@ -15,7 +16,7 @@ export function CustomerPage({screen}:{screen:Screen}){
  switch(screen.view){
   case "home":return <PublicHome/>;
   case "search":return <SearchCars/>;
-  case "profile":return <KycProfile/>;
+  case "profile":return screen.slug==="ho-so"?<AccountProfile role="customer"/>:<KycProfile/>;
   case "detail":return <DetailCar/>;
   case "booking":return <BookVehicle/>;
   case "quick":return <BookVehicle quick/>;

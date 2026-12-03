@@ -20,14 +20,20 @@ import {
   phoneValid,
   validRange,
 } from "@/lib/rules";
-import { tnDriveApi } from "@/lib/api";
+import {uploadImage} from "@/lib/media";
+import { makeBasicAuth,tnDriveApi } from "@/lib/api";
 
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 
-export function BookVehicle({ quick = false }: { quick?: boolean }) {
-  const { db, session, authHeader, mutate, setSession, toast } = useStore(),
+export function BookVehicle({quick=false}:{quick?:boolean}){
+ const {publicVehicles,catalogError}=useStore();
+ if(!publicVehicles?.length)return <div className="container public-page"><Panel><p>{catalogError||(publicVehicles?"Chưa có phương tiện":"Đang tải phương tiện...")}</p></Panel></div>;
+ return <BookingForm quick={quick}/>;
+}
+function BookingForm({quick}:{quick:boolean}) {
+  const { db, publicVehicles, session, authHeader, mutate, loginFromApi, toast } = useStore(),
     router = useRouter();
-  const [vehicleId, setVehicleId] = useState("v1"),
+  const [vehicleId, setVehicleId] = useState(queryParam("xe")||""),
     [start, setStart] = useState(futureHours(24)),
     [end, setEnd] = useState(futureHours(72)),
     [service, setService] = useState<"self" | "driver">("self"),
@@ -44,79 +50,27 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
     if (queryParam("end")) setEnd(queryParam("end"));
   }, []);
 
-  // Dong bo danh sach xe kha dung that tu tat ca chi nhanh trong MySQL
-  useEffect(() => {
-    if (!validRange(start, end)) return;
-    const branchIds = db.branches
-      .map((b) => Number(String(b.id).replace(/\D/g, "")))
-      .filter((n) => n > 0);
-    const targets = branchIds.length > 0 ? branchIds : [1, 2];
-
-    Promise.all(
-      targets.map((bid) =>
-        tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end)).catch(() => null)
-      )
-    ).then((groups) => {
-      const validGroups = groups.filter((g): g is any[] => Array.isArray(g));
-      if (validGroups.length === 0) return;
-
-      const uniqueMap = new Map<number, any>();
-      for (const item of validGroups.flat()) {
-        if (item && item.id != null) uniqueMap.set(Number(item.id), item);
-      }
-      const apiCars = Array.from(uniqueMap.values());
-      const ids = apiCars.map((c: any) => `v${c.id}`);
-
-      setLoadedApi(true);
-      setRealIds(ids);
-
-      if (apiCars.length === 0) return;
-
-      mutate((prev) => {
-        const fallback = prev.vehicles[0];
-        if (!fallback) return prev;
-        const mapped = apiCars.map((c: any) => {
-          const feId = `v${c.id}`;
-          const old = prev.vehicles.find((x) => x.id === feId) || fallback;
-          return {
-            ...old,
-            id: feId,
-            name: c.model || c.name || old.name,
-            plate: c.plate || old.plate,
-            seats: Number(c.seats || old.seats),
-            pricePerDay: Number(c.pricePerDay ?? old.pricePerDay),
-            branchId: c.branchId ? `b${c.branchId}` : old.branchId,
-            status: old.status,
-          };
-        });
-        const others = prev.vehicles.filter((v) => !mapped.some((m) => m.id === v.id));
-        return { ...prev, vehicles: [...mapped, ...others] };
-      });
-
-      setVehicleId((curr) => (ids.includes(curr) ? curr : ids[0]));
-    });
-  }, [start, end, db.branches.length]);
-
-  const selectableVehicles =
-    realIds.length > 0 ? db.vehicles.filter((v) => realIds.includes(v.id)) : db.vehicles;
-  const car = selectableVehicles.find((v) => v.id === vehicleId) || selectableVehicles[0] || db.vehicles[0],
-    p = db.people.find((x) => x.id === session?.personId && x.role === "customer");
+  useEffect(()=>{
+    let live=true;setLoadedApi(false);setRealIds([]);if(!validRange(start,end))return;
+    const targets=db.branches.filter(b=>b.active&&/^b\d+$/.test(b.id)).map(b=>Number(b.id.slice(1)));
+    Promise.all(targets.map(bid=>tnDriveApi.availableVehicles(bid,toLocalIso(start),toLocalIso(end)))).then(groups=>{if(!live)return;const ids=groups.flat().map(c=>`v${c.id}`);setRealIds(ids);setLoadedApi(true);setVehicleId(curr=>ids.includes(curr)?curr:ids[0]||curr);}).catch(()=>{});return()=>{live=false;};
+  },[start,end,db.branches]);
+  const selectableVehicles=(publicVehicles||[]).filter(v=>realIds.includes(v.id));
+  const car=selectableVehicles.find(v=>v.id===vehicleId)||selectableVehicles[0]||(publicVehicles||[])[0];
+  const p=db.people.find(x=>x.id===session?.personId&&x.role==="customer");
   const range = validRange(start, end);
   const totals = bookingTotal(car.pricePerDay, start, end, service, extras),
     v = discountFor(db, voucher, car.branchId, totals.raw);
   const total = totals.raw - (v.error ? 0 : v.discount),
-    deposit = Math.round(total * 0.3),
+    deposit = Math.round(total * (db.settings.depositPercent??30)/100),
     balance = total - deposit;
   const free =
-    range &&
-    (loadedApi
-      ? realIds.includes(car.id)
-      : available(db, car, new Date(start).toISOString(), new Date(end).toISOString()));
+    range && loadedApi && realIds.includes(car.id);
 
   async function handle(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    if (!quick && !p) {
+    if (!quick && (!p||!authHeader)) {
       toast("Đăng nhập trước khi tạo đơn thuê; hoặc sử dụng Đặt xe nhanh.", "bad");
       router.push("/customer/dang-nhap");
       return;
@@ -147,7 +101,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
     }
 
     let guestPerson: Person | undefined;
-    const demoPassword = quick ? Math.random().toString(36).slice(2, 10).toUpperCase() : "";
+    const demoPassword = quick ? Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("") : "";
     const licensePhoto = quick ? getPhoto(f, "licensePhoto") : undefined;
     if (quick && !isImage(licensePhoto)) {
       toast("Đặt nhanh cần ảnh GPLX JPG/PNG dưới 5MB.", "bad");
@@ -159,7 +113,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
         name,
         phone,
         email: "",
-        password: demoPassword,
+        password: "",
         role: "customer",
         branchId: car.branchId,
         active: true,
@@ -174,17 +128,24 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
       let apiDeposit = deposit;
       let apiExpiresAt = new Date(Date.now() + db.settings.holdMinutes * 60000).toISOString();
 
-      if (!quick && authHeader) {
+      let guestLicenseUrl="";
+      if(quick){
+        if(service!=="self"||extras.length||voucher.trim())throw Error("Đặt nhanh chỉ hỗ trợ tự lái không kèm dịch vụ hoặc voucher. Đăng nhập để đặt gói khác.");
+        const payload=new FormData();payload.append("name",name);payload.append("phone",phone);payload.append("tempPassword",demoPassword);payload.append("vehicleId",car.id.slice(1));payload.append("from",toLocalIso(start));payload.append("to",toLocalIso(end));payload.append("file",licensePhoto!);
+        const result=await tnDriveApi.quickBookingWithFile(payload);createdId=String(result.bookingId);apiTotal=Number(result.total);apiDeposit=Number(result.deposit);apiExpiresAt=result.expiresAt;guestLicenseUrl=result.licensePhotoUrl;
+        const auth=makeBasicAuth(phone,demoPassword),user=await tnDriveApi.me(auth);loginFromApi(user,demoPassword,auth);guestPerson={...guestPerson!,id:`u${user.id}`};
+      } else if (authHeader) {
         const numericVehicleId = Number(String(car.id).replace(/\D/g, "")) || 1;
         const holdRes = await tnDriveApi.holdBooking(
           authHeader,
           numericVehicleId,
           toLocalIso(start),
-          toLocalIso(end)
+          toLocalIso(end),
+          voucher.trim()
         );
         createdId = String(holdRes.bookingId);
-        apiTotal = Number(holdRes.total) || total;
-        apiDeposit = Number(holdRes.deposit) || deposit;
+        apiTotal = Number(holdRes.total ?? total);
+        apiDeposit = Number(holdRes.deposit ?? deposit);
         if (holdRes.expiresAt) apiExpiresAt = holdRes.expiresAt;
       }
 
@@ -212,7 +173,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
 
       mutate((d) => ({
         ...d,
-        people: guestPerson ? [...d.people, guestPerson] : d.people,
+        people: guestPerson ? [...d.people.filter(x=>x.id!==guestPerson!.id), guestPerson] : d.people,
         kycs: guestPerson
           ? [
               ...d.kycs,
@@ -225,7 +186,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
                 licenseClass: "B",
                 expiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
                 ccidPhoto: "Chưa cung cấp",
-                licensePhoto: licensePhoto!.name,
+                licensePhoto: guestLicenseUrl,
                 status: "pending" as const,
               },
             ]
@@ -234,10 +195,9 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
       }));
 
       if (guestPerson) {
-        setSession({ personId: guestPerson.id, role: "customer", branchId: car.branchId });
-        alert("Mật khẩu tài khoản vãng lai demo: " + demoPassword + "\nChưa có SMS thật. Lưu lại để đăng nhập thử.");
+        alert("Mật khẩu tài khoản mới: " + demoPassword + "\nVui lòng lưu mật khẩu để đăng nhập và đổi mật khẩu sau khi đăng nhập.");
       }
-      toast(`Đã tạo đơn giữ chỗ #${createdId} trong MySQL. Hoàn tất tiền cọc trong ${db.settings.holdMinutes} phút.`);
+      toast(`Đã tạo đơn giữ chỗ #${createdId}. Hoàn tất tiền cọc trong ${db.settings.holdMinutes} phút.`);
       router.push("/customer/thanh-toan-coc?don=" + booking.id);
     } catch (err: any) {
       toast(err?.message || "Không thể giữ chỗ xe trên hệ thống.", "bad");
@@ -254,7 +214,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
         desc="Tạm giữ xe trong thời gian giới hạn và thanh toán 30% tiền cọc."
       />
       {quick && (
-        <Notice>Đặt nhanh sẽ tạo tài khoản demo ngầm nếu số điện thoại chưa tồn tại. Hệ thống thực tế cần SMS và KYC bổ sung.</Notice>
+        <Notice>Đặt nhanh sẽ tạo tài khoản nếu số điện thoại chưa đăng ký. Vui lòng lưu mật khẩu được cấp và hoàn tất xác minh hồ sơ.</Notice>
       )}
       <form className="booking-layout" onSubmit={handle}>
         <div className="panel">
@@ -302,7 +262,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
             <button
               type="button"
               className={"choice " + (service === "driver" ? "active" : "")}
-              onClick={() => setService("driver")}
+              disabled={quick} onClick={() => setService("driver")}
             >
               <UserRound size={20} />
               Có tài xế (+350.000đ/ngày)
@@ -317,7 +277,7 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
               <label key={name}>
                 <input
                   type="checkbox"
-                  checked={extras.includes(String(name))}
+                  disabled={quick} checked={extras.includes(String(name))}
                   onChange={(e) =>
                     setExtras((arr) => (e.target.checked ? [...arr, String(name)] : arr.filter((x) => x !== name)))
                   }
@@ -340,12 +300,12 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
           ) : (
             <div className="account-summary">
               <b>Người thuê: {p.name}</b>
-              <p>{p.phone} · Đơn thuê sẽ được ghi thẳng vào bảng don_thue trong MySQL.</p>
+              <p>{p.phone}</p>
             </div>
           )}
         </div>
         <div className="panel order-summary">
-          <img src={car.image} alt="Hình minh họa xe" />
+          {car.image?.trim() ? <img src={car.image} alt="Ảnh xe" /> : <div className="vehicle-photo-empty">Chưa có ảnh xe</div>}
           <h2>{car.name}</h2>
           <p>
             {db.branches.find((b) => b.id === car.branchId)?.name} · {car.seats} chỗ
@@ -398,7 +358,6 @@ export function BookVehicle({ quick = false }: { quick?: boolean }) {
           <button type="submit" className="btn btn-full" disabled={submitting || !free || (!!voucher && !!v.error)}>
             <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
           </button>
-          <small className="muted">Dữ liệu sẽ được lưu xuống MySQL qua Spring Boot API.</small>
         </div>
       </form>
     </div>

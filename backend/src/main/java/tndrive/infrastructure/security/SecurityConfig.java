@@ -14,7 +14,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import tndrive.application.port.PasswordPort;
 
 import java.util.List;
 
@@ -25,10 +24,6 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    @Bean
-    PasswordPort passwordPort(PasswordEncoder passwordEncoder) {
-        return passwordEncoder::encode;
-    }
 
     @Bean
     @Primary

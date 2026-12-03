@@ -5,6 +5,7 @@ import { useStore } from "../shared/Store";
 import { futureDate } from "../shared/time";
 import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup } from "../shared/UI";
 import { checkoutCost, dt, getPhoto, isImage, money, nowValue } from "@/lib/rules";
+import {uploadImage} from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 import { mergeStaffApiBookings } from "./KycReview";
 
@@ -65,7 +66,9 @@ export function StaffCheckout() {
 
     setSubmitting(true);
     try {
-      if (authHeader && /^\d+$/.test(b.id)) {
+      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded=await uploadImage(authHeader,photo!,"condition");
+      {
         await tnDriveApi.checkOut(authHeader, Number(b.id), {
           soKm: newKm,
           nhienLieu: fuel,
@@ -73,7 +76,7 @@ export function StaffCheckout() {
           damage,
           extraFee: calculation.extraFee,
           refund: calculation.refund,
-          photoUrl: `/uploads/checkout/${photo!.name}`,
+          photoUrl: uploaded,
         });
       }
 
@@ -87,7 +90,7 @@ export function StaffCheckout() {
                 checkout: {
                   km: newKm,
                   fuel,
-                  photo: photo!.name,
+                  photo: uploaded,
                   at: safeReturnAt,
                   extraFee: calculation.extraFee,
                   refund: calculation.refund,
@@ -104,7 +107,7 @@ export function StaffCheckout() {
         ),
         vehicles: d.vehicles.map((v) => (v.id === car.id ? { ...v, status: "cleaning" as const, km: newKm, fuel } : v)),
       }));
-      toast("Đã hoàn tất Check-out và lưu biên bản nhận xe vào MySQL.");
+      toast("Đã hoàn tất trả xe và lưu biên bản nhận xe.");
       setId("");
       setKm("");
       setSettled(false);

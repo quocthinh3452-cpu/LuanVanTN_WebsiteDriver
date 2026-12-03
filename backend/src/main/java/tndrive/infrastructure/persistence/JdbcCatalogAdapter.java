@@ -18,6 +18,18 @@ public final class JdbcCatalogAdapter implements CatalogPort {
             rs.getLong("ma_chi_nhanh"),rs.getString("ten_chi_nhanh"),
             rs.getString("dia_chi"),rs.getString("so_dien_thoai"),"hoat_dong".equals(rs.getString("trang_thai"))));
     }
+    @Override public List<tndrive.domain.CatalogVehicle> publicVehicles(){
+        return jdbc.query("""
+            SELECT x.*,h.ten_hang_xe,l.ten_loai_xe FROM xe x
+            JOIN hang_xe h USING(ma_hang_xe) JOIN loai_xe l USING(ma_loai_xe)
+            JOIN chi_nhanh cn ON cn.ma_chi_nhanh=x.ma_chi_nhanh
+            WHERE cn.trang_thai='hoat_dong' AND x.trang_thai <> 'ngung_hoat_dong'
+            ORDER BY x.ma_xe
+            """, (rs,i)->new tndrive.domain.CatalogVehicle("v"+rs.getLong("ma_xe"),"b"+rs.getLong("ma_chi_nhanh"),
+            rs.getString("bien_so"),rs.getString("dong_xe"),rs.getString("ten_hang_xe"),rs.getString("ten_loai_xe"),
+            rs.getInt("so_cho"),rs.getBigDecimal("gia_theo_ngay"),rs.getBigDecimal("gia_theo_gio"),rs.getInt("so_km"),rs.getInt("nhien_lieu_phan_tram"),
+            rs.getString("anh_dai_dien_url"),switch(rs.getString("trang_thai")){case "san_sang"->"ready";case "dang_thue"->"rented";case "can_ve_sinh"->"cleaning";default->"maintenance";}));
+    }
     @Override public List<Branch> activeBranches(){return branches("WHERE trang_thai='hoat_dong'");}
     @Override public List<Branch> allBranches(){return branches("");}
     @Override public List<Vehicle> availableVehicles(long branchId,RentalPeriod p){

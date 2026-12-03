@@ -11,7 +11,7 @@ import { tnDriveApi } from "@/lib/api";
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 
 export function SearchCars() {
-  const { db, mutate, toast } = useStore(),
+  const { db, publicVehicles, catalogError, toast } = useStore(),
     router = useRouter();
   const [branch, setBranch] = useState("b1"),
     [start, setStart] = useState(futureHours(24)),
@@ -20,7 +20,7 @@ export function SearchCars() {
     [category, setCategory] = useState(""),
     [maxPrice, setMaxPrice] = useState(""),
     [realIds, setRealIds] = useState<string[]>([]),
-    [loadedApi, setLoadedApi] = useState(false);
+    [loadedApi, setLoadedApi] = useState(false), [searchError,setSearchError]=useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -29,53 +29,16 @@ export function SearchCars() {
     if (params.get("end")) setEnd(params.get("end")!);
   }, []);
 
+  useEffect(()=>{if(!db.branches.some(b=>b.active&&b.id===branch))setBranch(db.branches.find(b=>b.active)?.id||"");},[branch,db.branches]);
   useEffect(() => {
-    if (!validRange(start, end)) return;
-    const numericBranch = Number(String(branch).replace(/\D/g, "")) || 1;
-    tnDriveApi
-      .availableVehicles(numericBranch, toLocalIso(start), toLocalIso(end))
-      .then((apiCars) => {
-        if (!Array.isArray(apiCars)) return;
-        const ids = apiCars.map((c: any) => `v${c.id}`);
-        setLoadedApi(true);
-        setRealIds(ids);
-
-        if (apiCars.length === 0) return;
-        mutate((prev) => {
-          const fallback = prev.vehicles[0];
-          if (!fallback) return prev;
-          const mapped = apiCars.map((c: any) => {
-            const feId = `v${c.id}`;
-            const old = prev.vehicles.find((x) => x.id === feId) || fallback;
-            return {
-              ...old,
-              id: feId,
-              name: c.model || c.name || old.name,
-              plate: c.plate || old.plate,
-              seats: Number(c.seats || old.seats),
-              pricePerDay: Number(c.pricePerDay ?? old.pricePerDay),
-              branchId: c.branchId ? `b${c.branchId}` : branch,
-              status: old.status,
-            };
-          });
-          const others = prev.vehicles.filter((v) => !mapped.some((m) => m.id === v.id));
-          return { ...prev, vehicles: [...mapped, ...others] };
-        });
-      })
-      .catch(() => {});
-  }, [branch, start, end]);
-
-  const okay = validRange(start, end);
-  const pool = loadedApi ? db.vehicles.filter((v) => realIds.includes(v.id)) : db.vehicles;
-  const cars = pool.filter(
-    (v) =>
-      v.branchId === branch &&
-      (!brand || v.brand === brand) &&
-      (!category || v.category === category) &&
-      (!maxPrice || v.pricePerDay <= Number(maxPrice)) &&
-      okay &&
-      (loadedApi || available(db, v, new Date(start).toISOString(), new Date(end).toISOString()))
-  );
+    let live=true;setLoadedApi(false);setRealIds([]);setSearchError("");
+    if(!validRange(start,end)||!/^b\d+$/.test(branch))return;
+    tnDriveApi.availableVehicles(Number(branch.slice(1)),toLocalIso(start),toLocalIso(end)).then(rows=>{if(live){setRealIds(rows.map(c=>`v${c.id}`));setLoadedApi(true);}}).catch(e=>{if(live)setSearchError(e.message||"Không kiểm tra được lịch xe");});
+    return()=>{live=false;};
+  },[branch,start,end]);
+  const okay=validRange(start,end);
+  const pool=loadedApi?(publicVehicles||[]).filter(v=>realIds.includes(v.id)):[];
+  const cars=pool.filter(v=>v.branchId===branch&&(!brand||v.brand===brand)&&(!category||v.category===category)&&(!maxPrice||v.pricePerDay<=Number(maxPrice))&&okay);
 
   function find(e: FormEvent) {
     e.preventDefault();
@@ -153,7 +116,7 @@ export function SearchCars() {
               Kiểm tra xe trống
             </button>
           </form>
-          <Notice>Danh sách xe trống được đồng bộ trực tiếp từ MySQL theo chi nhánh và khung giờ đã chọn.</Notice>
+          <Notice>Chọn chi nhánh và thời gian thuê để kiểm tra xe còn trống.</Notice>
         </Panel>
         <div>
           <div className="result-line">
@@ -162,7 +125,7 @@ export function SearchCars() {
               {db.branches.find((b) => b.id === branch)?.name} · {days(start, end)} ngày thuê
             </span>
           </div>
-          {cars.length ? (
+          {catalogError||searchError?<Empty title={catalogError||searchError}/>:!loadedApi&&okay?<p role="status">Đang kiểm tra lịch xe...</p>:cars.length ? (
             <div className="car-grid compact">
               {cars.map((v) => (
                 <VehicleCard key={v.id} vehicle={v} onPick={pick} />

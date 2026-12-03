@@ -5,6 +5,7 @@ import { useScope, str, num } from "../shared/helpers";
 import { useStore } from "../shared/Store";
 import { Panel, Field, Select, Textarea, Upload, DataTable, VehicleBadge, Empty, FormActions, FormPopup } from "../shared/UI";
 import { getPhoto, isImage } from "@/lib/rules";
+import {uploadImage} from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 
 export function VehicleCondition() {
@@ -94,12 +95,15 @@ export function VehicleCondition() {
     setSaving(true);
     try {
       const numericVehicleId = Number(String(car.id).replace(/\D/g, ""));
-      if (authHeader && numericVehicleId > 0) {
+      if(!authHeader||numericVehicleId<=0)throw Error("Xe không hợp lệ hoặc chưa đăng nhập.");
+      const photoUrl=status==="maintenance"?await uploadImage(authHeader,photo!,"condition"):undefined;
+      {
         await tnDriveApi.updateVehicleCondition(authHeader, numericVehicleId, {
           status: dbStatusMap[status] || "san_sang",
           soKm: km,
           nhienLieu: fuel,
           reason: reason || undefined,
+          photoUrl,
         });
       }
 
@@ -109,8 +113,8 @@ export function VehicleCondition() {
       }));
       toast(
         status === "maintenance"
-          ? "Đã chuyển xe sang bảo trì trên MySQL và ẩn khỏi tìm kiếm."
-          : "Đã cập nhật tình trạng xe vào MySQL."
+          ? "Đã chuyển xe sang bảo trì và ẩn khỏi tìm kiếm."
+          : "Đã cập nhật tình trạng xe."
       );
     } catch (err: any) {
       toast(err?.message || "Cập nhật tình trạng xe thất bại.", "bad");

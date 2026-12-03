@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 public final class CatalogUseCases {
     private final CatalogPort catalog;
     public CatalogUseCases(CatalogPort catalog) { this.catalog = catalog; }
+    public List<tndrive.domain.CatalogVehicle> publicVehicles() { return catalog.publicVehicles(); }
     public List<Branch> branches() { return catalog.activeBranches(); }
     public List<Vehicle> search(long branchId, RentalPeriod period) {
         if (branchId <= 0 || !period.start().isAfter(LocalDateTime.now()))

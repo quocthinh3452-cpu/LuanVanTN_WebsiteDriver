@@ -51,7 +51,7 @@ export function Payment() {
         bookings: d.bookings.map((b) => (b.id === booking.id ? { ...b, status: "deposited" as const } : b)),
         vouchers: d.vouchers.map((v) => (v.code === booking.voucher ? { ...v, used: v.used + 1 } : v)),
       }));
-      toast("Đã ghi nhận giao dịch cọc 30% vào MySQL. Tiếp theo: chờ thẩm định KYC.");
+      toast("Đã ghi nhận giao dịch thử nghiệm. Tiếp theo: chờ thẩm định hồ sơ.");
       router.push("/customer/don-thue");
     } catch (err: any) {
       toast(err?.message || "Thanh toán cọc thất bại.", "bad");
@@ -65,7 +65,7 @@ export function Payment() {
       <Heading
         eyebrow="BƯỚC 2 / 2"
         title="Thanh toán tiền cọc"
-        desc="Ghi nhận giao dịch cọc 30% vào bảng giao_dich và chuyển đơn sang trạng thái da_coc."
+        desc="Kiểm tra số tiền cọc và chọn phương thức thanh toán."
       />
       {!booking ? (
         <Panel>
@@ -92,10 +92,10 @@ export function Payment() {
                 </button>
               ))}
             </div>
-            <div className="qr-demo">
+            <div className="payment-method-summary">
               <CreditCard size={52} />
               <b>{method} · Giao dịch cọc 30%</b>
-              <p>Xác nhận sẽ lưu giao dịch thật xuống MySQL.</p>
+              <p>Chế độ kiểm thử thanh toán: không chuyển tiền qua cổng thanh toán.</p>
             </div>
             <Notice type="warning">
               Thời hạn giữ chỗ còn{" "}
@@ -108,7 +108,7 @@ export function Payment() {
               . Hết hạn sẽ giải phóng xe.
             </Notice>
             <Button disabled={!okay || paying} onClick={pay}>
-              <CheckCircle2 size={18} /> {paying ? "Đang xử lý..." : "Xác nhận thanh toán cọc thành công"}
+              <CheckCircle2 size={18} /> {paying ? "Đang xử lý..." : "Ghi nhận giao dịch thử nghiệm"}
             </Button>
           </Panel>
           <Panel title="Chi tiết giao dịch">

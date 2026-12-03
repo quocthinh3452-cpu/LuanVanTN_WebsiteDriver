@@ -10,8 +10,11 @@ public final class BookingUseCases {
     public BookingUseCases(BookingPort bookings) {this.bookings=bookings;}
     public List<Booking> myBookings(String phone) {return bookings.findCustomerBookings(phone);}
     public HoldReceipt hold(String phone,long vehicleId,RentalPeriod period) {
+        return hold(phone,vehicleId,period,null);
+    }
+    public HoldReceipt hold(String phone,long vehicleId,RentalPeriod period,String voucherCode) {
         if(vehicleId<=0 || !period.start().isAfter(LocalDateTime.now()))
             throw new IllegalArgumentException("Xe hoặc ngày nhận không hợp lệ");
-        return bookings.createHold(phone,vehicleId,period);
+        return bookings.createHold(phone,vehicleId,period,voucherCode);
     }
 }

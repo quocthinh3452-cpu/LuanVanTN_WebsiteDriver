@@ -1,0 +1,426 @@
+package tndrive.api.operations.staff;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import tndrive.application.usecase.KycUseCases;
+import tndrive.domain.KycCandidate;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/staff")
+public class StaffController {
+    private final KycUseCases kyc;
+    private final JdbcTemplate jdbc;
+
+    public StaffController(KycUseCases kyc, JdbcTemplate jdbc) {
+        this.kyc = kyc;
+        this.jdbc = jdbc;
+    }
+
+    public record PendingKycResponse(long customerId, String name, String phone, String status) {
+        static PendingKycResponse from(KycCandidate c) {
+            return new PendingKycResponse(c.customerId(), c.name(), c.phone(), c.status());
+        }
+    }
+
+    public record StatusResponse(String status) {}
+
+    public record BookingStatusResponse(long bookingId, String status) {}
+
+    public record StaffBookingItem(
+            long id,
+            long customerId,
+            long vehicleId,
+            long branchId,
+            String service,
+            Object startAt,
+            Object endAt,
+            Object expiresAt,
+            Object baseAmount,
+            Object addonAmount,
+            Object discountAmount,
+            Object total,
+            Object deposit,
+            String status,
+            Object createdAt,
+            String customerName,
+            String customerPhone,
+            String vehicleName,
+            String plate,
+            Object vehicleKm,
+            Object vehicleFuel,
+            String vehicleStatus,
+            String soCccd,
+            String soGplx,
+            Object gplxExpiry,
+            String cccdPhoto,
+            String gplxPhoto,
+            String kycStatus,
+            String kycReason,
+            String licenseClass,
+            Object checkinKm,
+            Object checkinFuel,
+            Object checkinAt,
+            Object checkoutKm,
+            Object checkoutFuel,
+            Object checkoutAt
+    ) {}
+
+    // 1. Lay danh sach ho so KYC cho duyet
+    @GetMapping("/kyc/pending")
+    public List<PendingKycResponse> pending(Authentication auth, @RequestParam long branchId) {
+        return kyc.pending(auth.getName(), branchId).stream().map(PendingKycResponse::from).toList();
+    }
+
+    // 2. Phe duyet KYC & chuyen don da_coc -> da_xac_nhan
+    @PostMapping("/kyc/{customerId}/approve")
+    @Transactional
+    public StatusResponse approve(Authentication auth,
+                                  @PathVariable long customerId,
+                                  @RequestParam long branchId) {
+        kyc.approve(auth.getName(), branchId, customerId);
+        jdbc.update("""
+            UPDATE don_thue
+            SET trang_thai = 'da_xac_nhan'
+            WHERE ma_khach_hang = ? AND ma_chi_nhanh = ? AND trang_thai = 'da_coc'
+            """, customerId, branchId);
+        return new StatusResponse("da_duyet");
+    }
+
+    // 3. Tu choi KYC & huy don da_coc
+    public record RejectRequest(@NotBlank String reason) {}
+
+    @PostMapping("/kyc/{customerId}/reject")
+    @Transactional
+    public StatusResponse reject(Authentication auth,
+                                 @PathVariable long customerId,
+                                 @RequestParam long branchId,
+                                 @Valid @RequestBody RejectRequest r) {
+        assertBranch(auth,branchId);
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND ma_chi_nhanh=? AND trang_thai='da_coc'",Integer.class,customerId,branchId)==0)throw new SecurityException("Khách không có đơn chờ duyệt tại chi nhánh");
+        Long staffId = jdbc.queryForObject(
+                "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
+        jdbc.update("""
+            UPDATE ho_so_kyc
+            SET trang_thai = 'tu_choi', ly_do_tu_choi = ?, ma_nguoi_duyet = ?, ngay_duyet = NOW()
+            WHERE ma_tai_khoan = ?
+            """, r.reason().trim(), staffId, customerId);
+        jdbc.update("""
+            UPDATE don_thue
+            SET trang_thai = 'da_huy'
+            WHERE ma_khach_hang = ? AND ma_chi_nhanh = ? AND trang_thai = 'da_coc'
+            """, customerId, branchId);
+        return new StatusResponse("tu_choi");
+    }
+
+    private void assertBranch(Authentication auth,long branch) {
+        Integer allowed=jdbc.queryForObject("SELECT COUNT(*) FROM nhan_su_chi_nhanh n JOIN tai_khoan t USING(ma_tai_khoan) WHERE t.so_dien_thoai=? AND n.ma_chi_nhanh=? AND n.dang_lam_viec=1",Integer.class,auth.getName(),branch);
+        if(allowed==null||allowed==0)throw new SecurityException("Ngoài phạm vi chi nhánh");
+    }
+    private void assertOrder(Authentication auth,long booking) {
+        assertBranch(auth,jdbc.queryForObject("SELECT ma_chi_nhanh FROM don_thue WHERE ma_don=?",Long.class,booking));
+        Integer allowed=jdbc.queryForObject("SELECT COUNT(*) FROM don_thue d JOIN tai_khoan t ON t.so_dien_thoai=? WHERE d.ma_don=? AND (d.ma_nhan_vien_giao_nhan IS NULL OR d.ma_nhan_vien_giao_nhan=t.ma_tai_khoan)",Integer.class,auth.getName(),booking);
+        if(allowed==null||allowed==0)throw new SecurityException("Đơn đã phân công nhân viên khác");
+    }
+
+    // 4. Lay danh sach don thue + thong tin KYC + bien ban giao nhan theo chi nhanh
+    @GetMapping("/bookings")
+    public List<StaffBookingItem> branchBookings(Authentication auth,
+                                                 @RequestParam(required = false) Long branchId) {
+        Long targetBranch = branchId;
+        if (targetBranch == null) {
+            var list = jdbc.queryForList("""
+                SELECT ns.ma_chi_nhanh
+                FROM nhan_su_chi_nhanh ns
+                JOIN tai_khoan tk ON tk.ma_tai_khoan = ns.ma_tai_khoan
+                WHERE tk.so_dien_thoai = ? AND ns.dang_lam_viec = 1
+                LIMIT 1
+                """, Long.class, auth.getName());
+            if(list.isEmpty())throw new SecurityException("Chưa được phân chi nhánh");
+            targetBranch=list.get(0);
+        }
+
+        assertBranch(auth,targetBranch);
+        return jdbc.query("""
+            SELECT d.ma_don, d.ma_khach_hang, d.ma_xe, d.ma_chi_nhanh,
+                   d.hinh_thuc, d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
+                   d.tien_thue_xe, d.tien_dich_vu, d.tien_giam_gia,
+                   d.tong_tien, d.tien_coc, d.trang_thai, d.ngay_dat,
+                   tk.ho_ten, tk.so_dien_thoai,
+                   x.dong_xe, x.bien_so, x.so_km, x.nhien_lieu_phan_tram, x.trang_thai AS xe_trang_thai,
+                   k.so_cccd, k.so_gplx, k.ngay_het_han_gplx, tk.hang_gplx,
+                   k.anh_cccd_truoc_url, k.anh_gplx_url, k.trang_thai AS kyc_trang_thai, k.ly_do_tu_choi,
+                   bbg.so_km AS checkin_km, bbg.nhien_lieu_phan_tram AS checkin_fuel, bbg.thoi_gian AS checkin_at,
+                   bbn.so_km AS checkout_km, bbn.nhien_lieu_phan_tram AS checkout_fuel, bbn.thoi_gian AS checkout_at
+            FROM don_thue d
+            JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang
+            JOIN xe x ON x.ma_xe = d.ma_xe
+            LEFT JOIN ho_so_kyc k ON k.ma_tai_khoan = d.ma_khach_hang
+            LEFT JOIN bien_ban_giao_nhan bbg ON bbg.ma_don = d.ma_don AND bbg.loai_bien_ban = 'giao'
+            LEFT JOIN bien_ban_giao_nhan bbn ON bbn.ma_don = d.ma_don AND bbn.loai_bien_ban = 'nhan'
+            WHERE d.ma_chi_nhanh = ?
+            ORDER BY d.ma_don DESC
+            """, (rs, rowNum) -> new StaffBookingItem(
+                rs.getLong("ma_don"),
+                rs.getLong("ma_khach_hang"),
+                rs.getLong("ma_xe"),
+                rs.getLong("ma_chi_nhanh"),
+                rs.getString("hinh_thuc"),
+                rs.getObject("ngay_nhan"),
+                rs.getObject("ngay_tra"),
+                rs.getObject("gio_giu_cho_den"),
+                rs.getObject("tien_thue_xe"),
+                rs.getObject("tien_dich_vu"),
+                rs.getObject("tien_giam_gia"),
+                rs.getObject("tong_tien"),
+                rs.getObject("tien_coc"),
+                rs.getString("trang_thai"),
+                rs.getObject("ngay_dat"),
+                rs.getString("ho_ten"),
+                rs.getString("so_dien_thoai"),
+                rs.getString("dong_xe"),
+                rs.getString("bien_so"),
+                rs.getObject("so_km"),
+                rs.getObject("nhien_lieu_phan_tram"),
+                rs.getString("xe_trang_thai"),
+                rs.getString("so_cccd"),
+                rs.getString("so_gplx"),
+                rs.getObject("ngay_het_han_gplx"),
+                rs.getString("anh_cccd_truoc_url"),
+                rs.getString("anh_gplx_url"),
+                rs.getString("kyc_trang_thai"),
+                rs.getString("ly_do_tu_choi"),
+                rs.getString("hang_gplx"),
+                rs.getObject("checkin_km"),
+                rs.getObject("checkin_fuel"),
+                rs.getObject("checkin_at"),
+                rs.getObject("checkout_km"),
+                rs.getObject("checkout_fuel"),
+                rs.getObject("checkout_at")
+        ), targetBranch);
+    }
+
+    // 5. Ban giao xe (Check-in): da_xac_nhan -> dang_thue
+    public record CheckInRequest(@Min(0) int soKm,
+                                 @Min(0) @Max(100) int nhienLieu,
+                                 @NotNull BigDecimal collectedBalance,
+                                 @NotBlank String photoUrl) {}
+
+    @PostMapping("/bookings/{bookingId}/checkin")
+    @Transactional
+    public BookingStatusResponse checkIn(Authentication auth,
+                                         @PathVariable long bookingId,
+                                         @Valid @RequestBody CheckInRequest r) {
+        assertOrder(auth,bookingId);
+        Long staffId = jdbc.queryForObject(
+                "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
+
+        var rows = jdbc.queryForList("""
+            SELECT d.ma_xe, d.trang_thai, d.tong_tien,d.tien_coc,x.so_km AS currentKm
+            FROM don_thue d JOIN xe x ON x.ma_xe = d.ma_xe
+            WHERE d.ma_don = ? FOR UPDATE
+            """, bookingId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("Khong tim thay don thue");
+        var row = rows.get(0);
+        if (!"da_xac_nhan".equals(row.get("trang_thai"))) {
+            throw new IllegalArgumentException("Don chua du dieu kien ban giao (can trang thai da_xac_nhan)");
+        }
+        int currentKm = ((Number) row.get("currentKm")).intValue();
+        if (r.soKm() < currentKm) {
+            throw new IllegalArgumentException("So km ban giao khong duoc nho hon km hien tai cua xe");
+        }
+
+        BigDecimal expected=((BigDecimal)row.get("tong_tien")).subtract((BigDecimal)row.get("tien_coc"));
+        if(r.collectedBalance().compareTo(expected)!=0)throw new IllegalArgumentException("Chưa thu đúng số tiền còn lại");
+        if (r.collectedBalance().compareTo(BigDecimal.ZERO) > 0) {
+            jdbc.update("""
+                INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
+                VALUES (?, 'tien_con_lai', 'tien_mat', ?, ?, 'thanh_cong')
+                """, bookingId, r.collectedBalance(), "BAL-" + bookingId + "-" + System.currentTimeMillis());
+        }
+
+        jdbc.update("""
+            INSERT INTO bien_ban_giao_nhan
+                (ma_don, loai_bien_ban, ma_nhan_vien, so_km, nhien_lieu_phan_tram, tinh_trang_xe, anh_hien_trang_urls, da_xac_nhan)
+            VALUES (?, 'giao', ?, ?, ?, 'Ban giao xe tai chi nhanh', JSON_ARRAY(?), 1)
+            ON DUPLICATE KEY UPDATE
+                so_km = VALUES(so_km), nhien_lieu_phan_tram = VALUES(nhien_lieu_phan_tram),
+                anh_hien_trang_urls = VALUES(anh_hien_trang_urls), da_xac_nhan = 1
+            """, bookingId, staffId, r.soKm(), r.nhienLieu(), r.photoUrl());
+
+        jdbc.update("UPDATE don_thue SET trang_thai = 'dang_thue' WHERE ma_don = ?", bookingId);
+        jdbc.update("""
+            UPDATE xe SET trang_thai = 'dang_thue', so_km = ?, nhien_lieu_phan_tram = ?
+            WHERE ma_xe = ?
+            """, r.soKm(), r.nhienLieu(), row.get("ma_xe"));
+
+        return new BookingStatusResponse(bookingId, "dang_thue");
+    }
+
+    // 6. Thu hoi xe & quyet toan (Check-out): dang_thue -> hoan_thanh
+    public record CheckOutRequest(@Min(0) int soKm,
+                                  @Min(0) @Max(100) int nhienLieu,
+                                  @NotNull LocalDateTime returnAt,
+                                  boolean damage,
+                                  @NotNull BigDecimal extraFee,
+                                  @NotNull BigDecimal refund,
+                                  @NotBlank String photoUrl) {}
+
+    @PostMapping("/bookings/{bookingId}/checkout")
+    @Transactional
+    public BookingStatusResponse checkOut(Authentication auth,
+                                          @PathVariable long bookingId,
+                                          @Valid @RequestBody CheckOutRequest r) {
+        assertOrder(auth,bookingId);
+        Long staffId = jdbc.queryForObject(
+                "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
+
+        var rows = jdbc.queryForList("""
+            SELECT d.ma_xe, d.trang_thai
+            FROM don_thue d
+            WHERE d.ma_don = ? FOR UPDATE
+            """, bookingId);
+        if (rows.isEmpty()) throw new IllegalArgumentException("Khong tim thay don thue");
+        var row = rows.get(0);
+        if (!"dang_thue".equals(row.get("trang_thai"))) {
+            throw new IllegalArgumentException("Chi thu hoi duoc don dang o trang thai dang_thue");
+        }
+
+        jdbc.update("""
+            INSERT INTO bien_ban_giao_nhan
+                (ma_don, loai_bien_ban, ma_nhan_vien, thoi_gian, so_km, nhien_lieu_phan_tram, tinh_trang_xe, anh_hien_trang_urls, da_xac_nhan)
+            VALUES (?, 'nhan', ?, ?, ?, ?, ?, JSON_ARRAY(?), 1)
+            ON DUPLICATE KEY UPDATE
+                thoi_gian = VALUES(thoi_gian), so_km = VALUES(so_km),
+                nhien_lieu_phan_tram = VALUES(nhien_lieu_phan_tram),
+                tinh_trang_xe = VALUES(tinh_trang_xe),
+                anh_hien_trang_urls = VALUES(anh_hien_trang_urls), da_xac_nhan = 1
+            """, bookingId, staffId, r.returnAt(), r.soKm(), r.nhienLieu(),
+                r.damage() ? "Co hu hong can boi thuong" : "Thu hoi xe binh thuong", r.photoUrl());
+
+        if (r.extraFee().compareTo(BigDecimal.ZERO) > 0) {
+            jdbc.update("""
+                INSERT INTO phi_phat_sinh (ma_don, loai, loai_phi, so_tien, ly_do, trang_thai_thu, ngay_thu, da_duyet)
+                VALUES (?, 'thu_them', ?, ?, 'Phu phi quyet toan khi tra xe', 'da_thu', NOW(), 1)
+                """, bookingId, r.damage() ? "hu_hong" : "khac", r.extraFee());
+            jdbc.update("""
+                INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
+                VALUES (?, 'phu_phi', 'tien_mat', ?, ?, 'thanh_cong')
+                """, bookingId, r.extraFee(), "FEE-" + bookingId + "-" + System.currentTimeMillis());
+        }
+
+        if (r.refund().compareTo(BigDecimal.ZERO) > 0) {
+            jdbc.update("""
+                INSERT INTO phi_phat_sinh (ma_don, loai, loai_phi, so_tien, ly_do, trang_thai_thu, ngay_thu, da_duyet)
+                VALUES (?, 'hoan_giam', 'khac', ?, 'Hoan tien tra xe som', 'da_thu', NOW(), 1)
+                """, bookingId, r.refund());
+            jdbc.update("""
+                INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
+                VALUES (?, 'hoan_tien', 'tien_mat', ?, ?, 'thanh_cong')
+                """, bookingId, r.refund(), "REF-" + bookingId + "-" + System.currentTimeMillis());
+        }
+
+        jdbc.update("""
+            UPDATE don_thue
+            SET trang_thai = 'hoan_thanh',
+                trang_thai_ra_soat_phat_nguoi = 'dang_theo_doi',
+                ngay_bat_dau_ra_soat = NOW(),
+                ghi_chu_hau_kiem = 'Staff da hoan thanh Check-out; chuyen Manager theo doi phat nguoi.'
+            WHERE ma_don = ?
+            """, bookingId);
+
+        jdbc.update("""
+            UPDATE xe SET trang_thai = 'can_ve_sinh', so_km = ?, nhien_lieu_phan_tram = ?
+            WHERE ma_xe = ?
+            """, r.soKm(), r.nhienLieu(), row.get("ma_xe"));
+
+        return new BookingStatusResponse(bookingId, "hoan_thanh");
+    }
+    public record ScheduleItem(long id, long branchId, String branchName, Object startAt, Object endAt, String note) {}
+
+    public record StaffVehicleItem(long id, String plate, String name, int seats, Object pricePerDay,
+                                   int km, int fuel, String status, long branchId) {}
+
+    // 7. Xem lich lam viec & nhiem vu cua nhan vien
+    @GetMapping("/schedule")
+    public List<ScheduleItem> mySchedule(Authentication auth) {
+        return jdbc.query("""
+            SELECT l.ma_lich, l.ma_chi_nhanh, cn.ten_chi_nhanh, l.bat_dau, l.ket_thuc, l.noi_dung
+            FROM lich_lam_viec l
+            JOIN tai_khoan tk ON tk.ma_tai_khoan = l.ma_tai_khoan
+            JOIN chi_nhanh cn ON cn.ma_chi_nhanh = l.ma_chi_nhanh
+            WHERE tk.so_dien_thoai = ?
+            ORDER BY l.bat_dau ASC
+            """, (rs, rowNum) -> new ScheduleItem(
+                rs.getLong("ma_lich"),
+                rs.getLong("ma_chi_nhanh"),
+                rs.getString("ten_chi_nhanh"),
+                rs.getObject("bat_dau"),
+                rs.getObject("ket_thuc"),
+                rs.getString("noi_dung")
+        ), auth.getName());
+    }
+
+    // 8. Lay toan bo danh sach xe tai chi nhanh (gom san_sang, dang_thue, can_ve_sinh, bao_duong)
+    @GetMapping("/vehicles")
+    public List<StaffVehicleItem> branchVehicles(Authentication auth,@RequestParam long branchId) {
+        assertBranch(auth,branchId);
+        return jdbc.query("""
+            SELECT ma_xe, bien_so, dong_xe, so_cho, gia_theo_ngay, so_km, nhien_lieu_phan_tram, trang_thai, ma_chi_nhanh
+            FROM xe
+            WHERE ma_chi_nhanh = ?
+            ORDER BY ma_xe ASC
+            """, (rs, rowNum) -> new StaffVehicleItem(
+                rs.getLong("ma_xe"),
+                rs.getString("bien_so"),
+                rs.getString("dong_xe"),
+                rs.getInt("so_cho"),
+                rs.getObject("gia_theo_ngay"),
+                rs.getInt("so_km"),
+                rs.getInt("nhien_lieu_phan_tram"),
+                rs.getString("trang_thai"),
+                rs.getLong("ma_chi_nhanh")
+        ), branchId);
+    }
+
+    // 9. Cap nhat tinh trang xe (can_ve_sinh -> san_sang / bao_duong)
+    public record VehicleConditionRequest(@NotBlank String status,
+                                          @Min(0) int soKm,
+                                          @Min(0) @Max(100) int nhienLieu,
+                                          String reason, String photoUrl) {}
+
+    @PatchMapping("/vehicles/{vehicleId}/condition")
+    @Transactional
+    public BookingStatusResponse updateVehicleCondition(Authentication auth,@PathVariable long vehicleId,
+                                                        @Valid @RequestBody VehicleConditionRequest r) {
+        assertBranch(auth,jdbc.queryForObject("SELECT ma_chi_nhanh FROM xe WHERE ma_xe=?",Long.class,vehicleId));
+        if(!java.util.Set.of("san_sang","can_ve_sinh","bao_duong").contains(r.status()))throw new IllegalArgumentException("Trạng thái xe không hợp lệ");
+        if("bao_duong".equals(r.status())&&(r.reason()==null||r.reason().isBlank()||r.photoUrl()==null||!r.photoUrl().startsWith("https://")))throw new IllegalArgumentException("Cần lý do và ảnh sự cố");
+        if("san_sang".equals(r.status())&&jdbc.queryForObject("SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe=? AND trang_thai IN ('du_kien','dang_lam')",Integer.class,vehicleId)>0)throw new IllegalArgumentException("Xe còn lịch bảo dưỡng");
+        int updated = jdbc.update("""
+            UPDATE xe
+            SET trang_thai = ?, so_km = ?, nhien_lieu_phan_tram = ?
+            WHERE ma_xe = ? AND trang_thai <> 'dang_thue'
+            """, r.status(), r.soKm(), r.nhienLieu(), vehicleId);
+        if (updated != 1) {
+            throw new IllegalArgumentException("Khong the cap nhat xe dang trong chuyen thue");
+        }
+        if ("bao_duong".equals(r.status()) && r.reason() != null && !r.reason().isBlank()) {
+            jdbc.update("""
+                INSERT INTO lich_bao_duong (ma_xe, bat_dau, ket_thuc, ly_do, trang_thai, anh_minh_chung_url)
+                VALUES (?, NOW(), DATE_ADD(NOW(), INTERVAL 1 DAY), ?, 'dang_lam', ?)
+                """, vehicleId, r.reason().trim(),r.photoUrl());
+        }
+        return new BookingStatusResponse(vehicleId, r.status());
+    }
+}

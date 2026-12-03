@@ -29,11 +29,13 @@ public class CustomerController {
     private final BookingUseCases bookings;
     private final JdbcTemplate jdbc;
     private final PasswordEncoder encoder;
+    private final tndrive.application.usecase.MediaUseCases media;
+    private final java.util.Map<String,Long> guestUploads=new java.util.concurrent.ConcurrentHashMap<>();
 
-    public CustomerController(BookingUseCases bookings, JdbcTemplate jdbc, PasswordEncoder encoder) {
+    public CustomerController(BookingUseCases bookings, JdbcTemplate jdbc, PasswordEncoder encoder,tndrive.application.usecase.MediaUseCases media) {
         this.bookings = bookings;
         this.jdbc = jdbc;
-        this.encoder = encoder;
+        this.encoder = encoder;this.media=media;
     }
 
     public record BookingResponse(long id, long vehicleId, String status, LocalDateTime from,
@@ -127,13 +129,13 @@ public class CustomerController {
         ), auth.getName());
     }
 
-    public record HoldRequest(@Positive long vehicleId, @NotNull LocalDateTime from, @NotNull LocalDateTime to) {}
+    public record HoldRequest(@Positive long vehicleId, @NotNull LocalDateTime from, @NotNull LocalDateTime to, String voucherCode) {}
 
     // 2. Dat xe & giu cho
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/customer/bookings/holds")
     public HoldResponse hold(Authentication auth, @Valid @RequestBody HoldRequest r) {
-        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), new RentalPeriod(r.from(), r.to())));
+        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), new RentalPeriod(r.from(), r.to()),r.voucherCode()));
     }
 
     // 3. Dat xe nhanh khach vang lai
@@ -146,25 +148,23 @@ public class CustomerController {
                                       @NotBlank String licensePhotoUrl) {}
 
     @ResponseStatus(HttpStatus.CREATED)
-    @PostMapping("/public/quick-booking")
+    @PostMapping(value="/public/quick-booking",consumes=org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
-    public HoldResponse quickBooking(@Valid @RequestBody QuickBookingRequest r) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM tai_khoan WHERE so_dien_thoai = ?", Integer.class, r.phone());
-        if (count != null && count > 0) {
-            throw new IllegalArgumentException("So dien thoai da co tai khoan, vui long dang nhap");
-        }
-        jdbc.update("""
-            INSERT INTO tai_khoan (ho_ten, so_dien_thoai, mat_khau_hash, vai_tro, la_vang_lai, can_doi_mat_khau)
-            VALUES (?, ?, ?, 'khach_hang', 1, 1)
-            """, r.name().trim(), r.phone(), encoder.encode(r.tempPassword()));
-        Long customerId = jdbc.queryForObject(
-                "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, r.phone());
-        jdbc.update("""
-            INSERT INTO ho_so_kyc (ma_tai_khoan, anh_gplx_url, trang_thai)
-            VALUES (?, ?, 'cho_duyet')
-            """, customerId, r.licensePhotoUrl());
-        return HoldResponse.from(bookings.hold(r.phone(), r.vehicleId(), new RentalPeriod(r.from(), r.to())));
+    public java.util.Map<String,Object> quickBooking(@RequestParam String name,@RequestParam String phone,@RequestParam String tempPassword,
+        @RequestParam long vehicleId,@RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+        @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+        @RequestParam org.springframework.web.multipart.MultipartFile file,jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
+        if(!phone.matches("0[0-9]{9}")||name.isBlank()||name.length()>100||tempPassword.length()<12||tempPassword.length()>64||!from.isAfter(LocalDateTime.now())||!to.isAfter(from))throw new IllegalArgumentException("Thông tin đặt nhanh không hợp lệ");
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM tai_khoan WHERE so_dien_thoai=?",Integer.class,phone)>0)throw new IllegalArgumentException("Số điện thoại đã có tài khoản, vui lòng đăng nhập");
+        long now=System.currentTimeMillis();guestUploads.entrySet().removeIf(e->now-e.getValue()>60000);
+        if(guestUploads.putIfAbsent(request.getRemoteAddr(),now)!=null)throw new IllegalArgumentException("Vui lòng thử lại sau một phút");
+        if(file.isEmpty()||file.getSize()>5*1024*1024)throw new IllegalArgumentException("Ảnh tối đa 5MB");
+        String url=media.upload(file.getBytes(),"kyc",java.util.Set.of("ROLE_CUSTOMER"));
+        jdbc.update("INSERT INTO tai_khoan(ho_ten,so_dien_thoai,mat_khau_hash,vai_tro,la_vang_lai,can_doi_mat_khau) VALUES(?,?,?,'khach_hang',1,1)",name.trim(),phone,encoder.encode(tempPassword));
+        Long customerId=jdbc.queryForObject("SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai=?",Long.class,phone);
+        jdbc.update("INSERT INTO ho_so_kyc(ma_tai_khoan,anh_gplx_url,trang_thai) VALUES(?,?,'cho_duyet')",customerId,url);
+        var hold=bookings.hold(phone,vehicleId,new RentalPeriod(from,to));
+        return java.util.Map.of("bookingId",hold.bookingId(),"total",hold.total(),"deposit",hold.deposit(),"expiresAt",hold.expiresAt(),"licensePhotoUrl",url);
     }
 
     // 4. Nop / cap nhat ho so KYC
@@ -173,7 +173,7 @@ public class CustomerController {
                              @NotNull LocalDate ngayHetHanGplx,
                              @NotBlank String anhCccdTruocUrl,
                              @NotBlank String anhCccdSauUrl,
-                             @NotBlank String anhGplxUrl) {}
+                             @NotBlank String anhGplxUrl, String hangGplx) {}
 
     @PostMapping("/customer/kyc")
     @Transactional
@@ -183,6 +183,10 @@ public class CustomerController {
         }
         Long userId = jdbc.queryForObject(
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
+        if(r.hangGplx()!=null&&!r.hangGplx().isBlank()){
+            if(!java.util.Set.of("B","B1","C","D").contains(r.hangGplx()))throw new IllegalArgumentException("Hạng GPLX không hợp lệ");
+            jdbc.update("UPDATE tai_khoan SET hang_gplx=? WHERE ma_tai_khoan=?",r.hangGplx(),userId);
+        }
         jdbc.update("""
             INSERT INTO ho_so_kyc (ma_tai_khoan, so_cccd, so_gplx, ngay_het_han_gplx,
                 anh_cccd_truoc_url, anh_cccd_sau_url, anh_gplx_url, trang_thai, ly_do_tu_choi)
@@ -207,7 +211,7 @@ public class CustomerController {
     public BookingStatusResponse payDeposit(Authentication auth, @PathVariable long bookingId,
                                             @Valid @RequestBody DepositRequest r) {
         var rows = jdbc.queryForList("""
-            SELECT d.ma_don, d.tien_coc, d.trang_thai, d.gio_giu_cho_den
+            SELECT d.ma_don, d.tien_coc, d.trang_thai, d.gio_giu_cho_den,d.ma_voucher
             FROM don_thue d JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang
             WHERE d.ma_don = ? AND tk.so_dien_thoai = ? FOR UPDATE
             """, bookingId, auth.getName());
@@ -228,6 +232,7 @@ public class CustomerController {
             INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
             VALUES (?, 'tien_coc', ?, ?, ?, 'thanh_cong')
             """, bookingId, r.method(), row.get("tien_coc"), r.txCode());
+        if(row.get("ma_voucher")!=null)jdbc.update("UPDATE voucher SET so_luot_da_dung=so_luot_da_dung+1 WHERE ma_voucher=?",row.get("ma_voucher"));
         jdbc.update("UPDATE don_thue SET trang_thai = 'da_coc' WHERE ma_don = ?", bookingId);
         return new BookingStatusResponse(bookingId, "da_coc");
     }
@@ -247,7 +252,7 @@ public class CustomerController {
     }
 
     // 7. Danh gia chuyen di sau khi don hoan_thanh
-    public record ReviewRequest(@Min(1) @Max(5) int rating, String comment, String photoUrl) {}
+    public record ReviewRequest(@Min(1) @Max(5) int rating, String comment, String photoUrl, List<String> photoUrls) {}
 
     @PostMapping("/customer/bookings/{bookingId}/review")
     @Transactional
@@ -261,14 +266,12 @@ public class CustomerController {
         if (valid == null || valid == 0) {
             throw new IllegalArgumentException("Chi duoc danh gia don thue da hoan thanh");
         }
-        String photo = (r.photoUrl() == null || r.photoUrl().isBlank()) ? null : r.photoUrl();
-        jdbc.update("""
-            INSERT INTO danh_gia (ma_don, so_sao, noi_dung, anh_danh_gia_urls)
-            VALUES (?, ?, ?, IF(? IS NULL, NULL, JSON_ARRAY(?)))
-            ON DUPLICATE KEY UPDATE
-                so_sao = VALUES(so_sao), noi_dung = VALUES(noi_dung),
-                anh_danh_gia_urls = VALUES(anh_danh_gia_urls)
-            """, bookingId, r.rating(), r.comment(), photo, photo);
+        List<String> photos=r.photoUrls()!=null?r.photoUrls():(r.photoUrl()==null||r.photoUrl().isBlank()?List.of():List.of(r.photoUrl()));
+        if(photos.size()>5||photos.stream().anyMatch(x->x==null||!x.startsWith("https://")||x.length()>500))throw new IllegalArgumentException("Tối đa 5 ảnh hợp lệ");
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM danh_gia WHERE ma_don=?",Integer.class,bookingId)>0)throw new IllegalArgumentException("Đơn đã được đánh giá");
+        String imageJson;
+        try{imageJson=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(photos);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("Ảnh đánh giá không hợp lệ");}
+        jdbc.update("INSERT INTO danh_gia (ma_don,so_sao,noi_dung,anh_danh_gia_urls) VALUES (?,?,?,?)",bookingId,r.rating(),r.comment(),imageJson);
         return new ReviewResponse(bookingId, r.rating());
     }
 }

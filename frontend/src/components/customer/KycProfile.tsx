@@ -6,6 +6,7 @@ import type { Kyc } from "@/lib/types";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Notice, Pill, Field, Select, Upload, FormActions, FormPopup } from "../shared/UI";
 import { getPhoto, isImage, makeId, kycStatus } from "@/lib/rules";
+import {uploadImage} from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 
 export function KycProfile() {
@@ -39,27 +40,30 @@ export function KycProfile() {
       className = String(f.get("class") || ""),
       expiry = String(f.get("expiry") || "");
     const ccPhoto = getPhoto(f, "ccPhoto"),
-      gpPhoto = getPhoto(f, "gpPhoto");
+      gpPhoto = getPhoto(f, "gpPhoto"), backPhoto=getPhoto(f,"backPhoto");
 
     if (!/^\d{12}$/.test(ccid) || !license || !className || new Date(expiry).getTime() < Date.now()) {
       toast("CCCD phải đủ 12 số, GPLX và ngày hết hạn phải hợp lệ.", "bad");
       return;
     }
-    if (!isImage(ccPhoto) || !isImage(gpPhoto)) {
+    if (!isImage(ccPhoto) || !isImage(gpPhoto) || !isImage(backPhoto)) {
       toast("Ảnh CCCD/GPLX phải là JPG/PNG và dưới 5MB.", "bad");
       return;
     }
 
     setSubmitting(true);
     try {
-      if (authHeader) {
+      if(!authHeader)throw Error("Vui lòng đăng nhập lại.");
+      const [frontUrl,backUrl,licenseUrl]=await Promise.all([uploadImage(authHeader,ccPhoto!,"kyc"),uploadImage(authHeader,backPhoto!,"kyc"),uploadImage(authHeader,gpPhoto!,"kyc")]);
+      {
         await tnDriveApi.submitKyc(authHeader, {
           soCccd: ccid,
           soGplx: license,
           ngayHetHanGplx: expiry,
-          anhCccdTruocUrl: `/uploads/kyc/${ccPhoto!.name}`,
-          anhCccdSauUrl: `/uploads/kyc/back_${ccPhoto!.name}`,
-          anhGplxUrl: `/uploads/kyc/${gpPhoto!.name}`,
+          anhCccdTruocUrl: frontUrl,
+          anhCccdSauUrl: backUrl,
+          anhGplxUrl: licenseUrl,
+          hangGplx:className,
         });
       }
 
@@ -71,12 +75,12 @@ export function KycProfile() {
         licenseMasked: "******" + license.slice(-4),
         licenseClass: className,
         expiresAt: expiry,
-        ccidPhoto: ccPhoto!.name,
-        licensePhoto: gpPhoto!.name,
+        ccidPhoto: frontUrl,
+        licensePhoto: licenseUrl,
         status: "pending",
       };
       mutate((d) => ({ ...d, kycs: [...d.kycs.filter((x) => x.personId !== currentPersonId), item] }));
-      toast("Đã gửi hồ sơ KYC vào MySQL, chờ nhân viên thẩm định.");
+      toast("Đã gửi hồ sơ KYC, chờ nhân viên thẩm định.");
       form.reset();
     } catch (err: any) {
       toast(err?.message || "Gửi hồ sơ KYC thất bại.", "bad");
@@ -90,7 +94,7 @@ export function KycProfile() {
       <Heading
         eyebrow="TÀI KHOẢN KHÁCH HÀNG"
         title="Thông tin cá nhân & KYC"
-        desc="Hồ sơ gửi lên sẽ được lưu trực tiếp vào bảng ho_so_kyc trên MySQL để nhân viên chi nhánh thẩm định."
+        desc="Hoàn tất thông tin và giấy tờ để nhân viên xác minh hồ sơ."
       />
       <div className="content-grid">
         <Panel title="Gửi hồ sơ xác minh">
@@ -104,7 +108,7 @@ export function KycProfile() {
           <FormPopup
             title="Gửi hồ sơ xác minh KYC"
             trigger={kyc ? "Cập nhật hồ sơ KYC" : "Tải hồ sơ KYC"}
-            description="Nhập CCCD (12 số), GPLX và hai ảnh giấy tờ để nhân viên thẩm định."
+            description="Nhập CCCD (12 số), GPLX và ảnh hai mặt CCCD, GPLX để nhân viên thẩm định."
           >
             <form onSubmit={submit} className="form-grid">
               <Field label="Họ và tên" name="name" defaultValue={person.name} readOnly />
@@ -118,7 +122,8 @@ export function KycProfile() {
                 options={["B", "B1", "C", "D"].map((x) => ({ value: x, label: "Hạng " + x }))}
               />
               <Field name="expiry" label="Ngày hết hạn GPLX" type="date" required />
-              <Upload name="ccPhoto" label="Ảnh CCCD" required />
+              <Upload name="ccPhoto" label="Ảnh CCCD mặt trước" required />
+              <Upload name="backPhoto" label="Ảnh CCCD mặt sau" required />
               <Upload name="gpPhoto" label="Ảnh GPLX" required />
               <FormActions label={submitting ? "Đang gửi..." : "Gửi thẩm định KYC"} />
             </form>

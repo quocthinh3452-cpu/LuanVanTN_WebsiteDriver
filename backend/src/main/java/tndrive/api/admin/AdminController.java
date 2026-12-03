@@ -6,6 +6,9 @@ import org.springframework.web.bind.annotation.*;
 import tndrive.application.usecase.AdminUseCases;
 import tndrive.application.usecase.AccountUseCases;
 import java.util.Map;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import java.util.List;
 import tndrive.api.dto.BranchResponse;
 @RestController @RequestMapping("/api/admin")
@@ -18,6 +21,11 @@ public class AdminController {
     @ResponseStatus(HttpStatus.CREATED) @PostMapping("/branches")
     public Object create(@Valid @RequestBody BranchRequest b){
         return Map.of("branchId",branches.createBranch(b.name(),b.address(),b.phone()));
+    }
+    @GetMapping("/employees/{id}/initial-password")
+    public ResponseEntity<Map<String,String>> initialPassword(Authentication auth, @PathVariable long id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("password", accounts.initialPassword(auth.getName(), id)));
     }
     public record EmployeeRequest(@NotBlank String name,@NotBlank String phone,
                                   @NotBlank String password,@NotBlank String role,@Positive long branchId){}

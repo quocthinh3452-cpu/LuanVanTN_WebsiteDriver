@@ -131,7 +131,7 @@ export function History() {
             : x
         ),
       }));
-      toast("Đã hủy đơn trên MySQL. Theo hợp đồng, tiền cọc bị mất 100%.", "bad");
+      toast("Đã hủy đơn thuê. Theo hợp đồng, tiền cọc bị mất 100%.", "bad");
       setCancelId(null);
     } catch (err: any) {
       toast(err?.message || "Không thể hủy đơn.", "bad");

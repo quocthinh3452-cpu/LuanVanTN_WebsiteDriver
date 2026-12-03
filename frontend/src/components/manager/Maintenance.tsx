@@ -1,21 +1,22 @@
 "use client";
 import type {FormEvent} from "react";
+import {EvidenceView} from "../shared/EvidenceView";
 import type {Maintenance} from "@/lib/types";
 import {useScope,str,num} from "../shared/helpers";
 import {futureDate} from "../shared/time";
-import {Panel,Field,Select,Textarea,Notice,DataTable,FormActions,FormPopup} from "../shared/UI";
+import {Button,Panel,Field,Select,Textarea,Notice,DataTable,FormActions,FormPopup} from "../shared/UI";
 import {dt,makeId,money,overlaps} from "@/lib/rules";
 
 export function MaintenanceView(){
- const {db,cars,bookings,mutate,toast}=useScope("manager");
- function submit(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();const f=new FormData(e.currentTarget),vehicleId=str(f,"vehicle"),start=str(f,"start"),end=str(f,"end"),desc=str(f,"description"),cost=num(f,"cost");
+ const {db,cars,bookings,mutate,toast,command}=useScope("manager");
+ async function submit(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();const form=e.currentTarget;const f=new FormData(e.currentTarget),vehicleId=str(f,"vehicle"),start=str(f,"start"),end=str(f,"end"),desc=str(f,"description"),cost=num(f,"cost");
   if(new Date(start).getTime()<Date.now()||new Date(end)<=new Date(start)||cost<0||!desc){toast("Thời gian bảo dưỡng hoặc chi phí không hợp lệ.","bad");return;}
   if(db.maintenance.some(m=>m.vehicleId===vehicleId&&m.status!=="done"&&overlaps(start,end,m.start,m.end))){toast("Xe đã có lịch bảo dưỡng trùng thời gian.","bad");return;}
   if(bookings.some(b=>b.vehicleId===vehicleId&&["deposited","kyc-approved","rented"].includes(b.status)&&overlaps(start,end,b.start,b.end))){toast("Xe có đơn đã đặt cọc trùng lịch bảo trì.","bad");return;}
   const m:Maintenance={id:makeId("MT"),vehicleId,start:new Date(start).toISOString(),end:new Date(end).toISOString(),description:desc,cost,status:"planned"};
-  mutate(d=>({...d,maintenance:[...d.maintenance,m],vehicles:d.vehicles.map(v=>v.id===vehicleId?{...v,status:"maintenance" as const}:v)}));toast("Đã lên lịch và ẩn xe khỏi kết quả tìm kiếm.");e.currentTarget.reset();
+  if(!await mutate(d=>({...d,maintenance:[...d.maintenance,m],vehicles:d.vehicles.map(v=>v.id===vehicleId?{...v,status:"maintenance" as const}:v)})))return;toast("Đã lên lịch và ẩn xe khỏi kết quả tìm kiếm.");form.reset();
  }
  return <div className="content-grid"><Panel title="Lập lịch bảo dưỡng"><FormPopup title="Tạo lịch bảo dưỡng" trigger="Lập lịch bảo dưỡng" disabled={!cars.length} description="Tránh chiếm chiều cao danh sách bảo dưỡng."><form onSubmit={submit} className="form-grid"><Select name="vehicle" label="Xe cần bảo dưỡng" options={cars.filter(v=>v.status!=="rented").map(v=>({value:v.id,label:v.plate+" · "+v.name}))}/><Field name="start" label="Bắt đầu" type="datetime-local" defaultValue={futureDate(1)} required/><Field name="end" label="Dự kiến hoàn thành" type="datetime-local" defaultValue={futureDate(3)} required/><Field name="cost" label="Chi phí dự trù (VNĐ)" type="number" defaultValue={1000000} required/><Textarea name="description" label="Hạng mục bảo dưỡng" required/><FormActions label="Lập lịch & khóa xe"/></form><Notice type="warning">Xe có đơn đã đặt cọc trùng lịch sẽ không được tạo lịch bảo dưỡng.</Notice></FormPopup></Panel>
- <Panel title="Lịch bảo dưỡng phương tiện"><DataTable headers={["Xe","Thời gian","Nội dung","Chi phí"]} rows={db.maintenance.filter(m=>cars.some(v=>v.id===m.vehicleId)).map(m=>[db.vehicles.find(v=>v.id===m.vehicleId)?.plate||"",<span key={m.id}>{dt(m.start)}<br/>{dt(m.end)}</span>,m.description,money(m.cost)])}/></Panel></div>;
+ <Panel title="Lịch bảo dưỡng phương tiện"><DataTable headers={["Xe","Thời gian","Nội dung","Chi phí","Bằng chứng","Trạng thái"]} rows={db.maintenance.filter(m=>cars.some(v=>v.id===m.vehicleId)).map(m=>[db.vehicles.find(v=>v.id===m.vehicleId)?.plate||"",<span key={m.id}>{dt(m.start)}<br/>{dt(m.end)}</span>,m.description,money(m.cost),m.photo?<EvidenceView key={m.id} role="manager" kind="maintenance" id={m.id}/>:"—",m.status==="done"?"Hoàn tất":<div key={m.id} className="row-actions"><Button secondary onClick={async()=>{if(command&&await command("maintenance-done",{id:m.id}))toast("Đã hoàn tất bảo dưỡng; xe cần vệ sinh.");}}>Hoàn tất</Button>{m.canCancel&&new Date(m.start).getTime()>Date.now()&&<Button secondary onClick={async()=>{if(confirm("Hủy lịch bảo dưỡng chưa bắt đầu?")&&command&&await command("maintenance-cancel",{id:m.id}))toast("Đã hủy lịch bảo dưỡng.");}}>Hủy lịch</Button>}</div>])}/></Panel></div>;
 }

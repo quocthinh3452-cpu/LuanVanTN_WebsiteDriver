@@ -17,6 +17,7 @@ public class PublicController {
     private final CatalogUseCases catalog;
     private final AccountUseCases accounts;
     public PublicController(CatalogUseCases catalog,AccountUseCases accounts){this.catalog=catalog;this.accounts=accounts;}
+    @GetMapping("/vehicles") public List<tndrive.domain.CatalogVehicle> vehicles(){return catalog.publicVehicles();}
     @GetMapping("/branches") public List<BranchResponse> branches(){return catalog.branches().stream().map(BranchResponse::from).toList();}
     @GetMapping("/vehicles/available") public List<VehicleResponse> available(
             @RequestParam long branchId,

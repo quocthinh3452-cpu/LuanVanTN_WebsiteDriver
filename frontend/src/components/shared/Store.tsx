@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import type { Database, Session, FineReviewStatus, Booking, Person, Role } from "@/lib/types";
 import { seed } from "@/lib/seed";
 import { expireHolds, nowValue } from "@/lib/rules";
-import { tnDriveApi, type ApiUserMe } from "@/lib/api";
+import { apiFetch, tnDriveApi, type ApiUserMe } from "@/lib/api";
 
 const KEY = "TNDRIVE_BUSINESS_V3_DATA";
 const SESSION = "TNDRIVE_BUSINESS_V3_SESSION";
@@ -59,6 +59,8 @@ export function migrateDemoDatabase(original: Database): Database {
 
 type Store = {
   db: Database;
+  publicVehicles: Database["vehicles"] | null;
+  catalogError: string;
   session: Session | null;
   authHeader: string | null;
   mutate: (fn: (prev: Database) => Database) => void;
@@ -72,6 +74,8 @@ const C = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<Database | null>(null);
+  const [publicVehicles,setPublicVehicles]=useState<Database["vehicles"]|null>(null);
+  const [catalogError,setCatalogError]=useState("");
   const [session, setS] = useState<Session | null>(null);
   const [authHeader, setAuthHeader] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; kind: "good" | "bad" } | null>(null);
@@ -82,7 +86,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDb(old ? expireHolds(migrateDemoDatabase(JSON.parse(old) as Database)) : seed());
       const s = localStorage.getItem(SESSION);
       if (s) setS(JSON.parse(s) as Session);
-      const a = localStorage.getItem(AUTH_KEY);
+      const a = sessionStorage.getItem(AUTH_KEY);
+      localStorage.removeItem(AUTH_KEY);
       if (a) setAuthHeader(a);
     } catch {
       setDb(seed());
@@ -117,6 +122,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
+  useEffect(()=>{
+    let live=true;
+    const refresh=()=>apiFetch<Database["vehicles"]>("/api/public/vehicles",{cache:"no-store"}).then(rows=>{
+      if(!live)return;const vehicles=rows.map(v=>({...v,image:v.image||""}));setPublicVehicles(vehicles);setCatalogError("");
+      setDb(prev=>prev?{...prev,vehicles:[...vehicles,...prev.vehicles.filter(v=>!vehicles.some(x=>x.id===v.id))]}:prev);
+    }).catch(()=>{if(live){setCatalogError("Không tải được danh sách xe. Vui lòng thử lại.");setPublicVehicles(null);}});
+    void refresh();const timer=setInterval(refresh,30000);window.addEventListener("focus",refresh);return()=>{live=false;clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[]);
+  useEffect(()=>{
+    let live=true;
+    const refresh=()=>apiFetch<Pick<Database,"settings"|"banner"|"vouchers"|"ai">>("/api/public/operations").then(data=>{
+      if(live)setDb(prev=>prev?{...prev,settings:data.settings,banner:data.banner,vouchers:data.vouchers,ai:{...prev.ai,...data.ai}}:prev);
+    }).catch(()=>{});
+    void refresh();const timer=setInterval(refresh,30000);return()=>{live=false;clearInterval(timer);};
+  },[]);
+
   useEffect(() => {
     if (!db) return;
     localStorage.setItem(KEY, JSON.stringify(db));
@@ -137,12 +158,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(SESSION, JSON.stringify(next));
       if (auth !== undefined) {
         setAuthHeader(auth);
-        if (auth) localStorage.setItem(AUTH_KEY, auth);
-        else localStorage.removeItem(AUTH_KEY);
+        if (auth) sessionStorage.setItem(AUTH_KEY, auth);
+        else sessionStorage.removeItem(AUTH_KEY);
       }
     } else {
       localStorage.removeItem(SESSION);
       setAuthHeader(null);
+      sessionStorage.removeItem(AUTH_KEY);
       localStorage.removeItem(AUTH_KEY);
     }
   }
@@ -160,7 +182,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           people: prev.people.map((p) =>
             p.id === existing.id
-              ? { ...p, name: user.name, email: user.email || p.email, role: mappedRole, branchId, active: true }
+              ? { ...p, name: user.name, email: user.email || p.email, role: mappedRole, branchId, active: true, password: "" }
               : p
           ),
         };
@@ -170,7 +192,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         name: user.name,
         phone: user.phone,
         email: user.email || "",
-        password,
+        password:"",
         role: mappedRole,
         branchId,
         active: true,
@@ -204,7 +226,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
 
   return (
-    <C.Provider value={{ db, session, authHeader, mutate, setSession, loginFromApi, reset, toast }}>
+    <C.Provider value={{ db, publicVehicles, catalogError, session, authHeader, mutate, setSession, loginFromApi, reset, toast }}>
       {children}
       {message && (
         <div className={"toast " + message.kind}>

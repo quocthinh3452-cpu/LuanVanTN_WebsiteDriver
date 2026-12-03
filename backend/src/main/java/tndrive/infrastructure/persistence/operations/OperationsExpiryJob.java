@@ -1,0 +1,21 @@
+package tndrive.infrastructure.persistence.operations;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+@Component
+public class OperationsExpiryJob {
+    private final JdbcTemplate jdbc;
+    public OperationsExpiryJob(JdbcTemplate jdbc){this.jdbc=jdbc;}
+    @Scheduled(fixedDelay=60000)
+    public void expire(){
+        jdbc.update("UPDATE don_thue SET trang_thai='da_huy' WHERE trang_thai='cho_coc' AND gio_giu_cho_den<=NOW()");
+        jdbc.update("""
+            UPDATE don_thue d JOIN cau_hinh_he_thong c ON c.ma_cau_hinh=1
+            JOIN bien_ban_giao_nhan b ON b.ma_don=d.ma_don AND b.loai_bien_ban='nhan' AND b.da_xac_nhan=1
+            SET d.trang_thai_ra_soat_phat_nguoi='ket_thuc_theo_doi',d.ngay_ket_thuc_ra_soat=NOW()
+            WHERE d.trang_thai='hoan_thanh' AND d.trang_thai_ra_soat_phat_nguoi IN ('chua_ra_soat','dang_theo_doi')
+            AND TIMESTAMPADD(DAY,c.han_hau_kiem_ngay,b.thoi_gian)<=NOW()
+            AND NOT EXISTS(SELECT 1 FROM phi_phat_sinh p WHERE p.ma_don=d.ma_don AND p.loai_phi='phat_nguoi' AND p.trang_thai_thu='chua_thu')
+            """);
+    }
+}

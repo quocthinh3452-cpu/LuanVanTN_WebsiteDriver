@@ -1,7 +1,7 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
 
 export function makeBasicAuth(phone: string, password: string) {
-  return "Basic " + btoa(`${phone}:${password}`);
+  return "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode(`${phone}:${password}`)));
 }
 
 export async function apiFetch<T>(
@@ -12,7 +12,7 @@ export async function apiFetch<T>(
   const res = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: {
-      "Content-Type": "application/json",
+      ...(rest.body instanceof FormData ? {} : {"Content-Type": "application/json"}),
       ...(authHeader ? { Authorization: authHeader } : {}),
       ...(headers || {}),
     },
@@ -28,9 +28,11 @@ export async function apiFetch<T>(
 export interface ApiUserMe {
   id: number;
   name: string;
+  email?: string;
   phone: string;
   role: "khach_hang" | "nhan_vien" | "quan_ly" | "quan_tri";
   branchId: number | null;
+  mustChangePassword?: boolean;
 }
 
 export interface ApiBranch {
@@ -53,6 +55,7 @@ export const tnDriveApi = {
       method: "POST",
       body: JSON.stringify({ name, phone, password }),
     }),
+  quickBookingWithFile: (body:FormData)=>apiFetch<{bookingId:number;total:number;deposit:number;expiresAt:string;licensePhotoUrl:string}>("/api/public/quick-booking",{method:"POST",body}),
   quickBooking: (payload: {
     name: string;
     phone: string;
@@ -72,11 +75,16 @@ export const tnDriveApi = {
 
   // Auth & Profile (chi dung SDT)
   me: (authHeader: string) => apiFetch<ApiUserMe>("/api/auth/me", { authHeader }),
-  updateProfile: (authHeader: string, payload: { name: string; newPassword?: string }) =>
+  updateProfile: (authHeader: string, payload: { name: string; oldPassword?: string; newPassword?: string }) =>
     apiFetch<{ status: string }>("/api/auth/profile", {
       method: "PUT",
       authHeader,
       body: JSON.stringify(payload),
+    }),
+
+  initialPassword: (authHeader: string, id: number) =>
+    apiFetch<{ password: string }>(`/api/admin/employees/${id}/initial-password`, {
+      authHeader, cache: "no-store",
     }),
 
   // Customer
@@ -92,6 +100,7 @@ export const tnDriveApi = {
       anhCccdTruocUrl: string;
       anhCccdSauUrl: string;
       anhGplxUrl: string;
+      hangGplx?: string;
     }
   ) =>
     apiFetch<{ status: string }>("/api/customer/kyc", {
@@ -99,13 +108,13 @@ export const tnDriveApi = {
       authHeader,
       body: JSON.stringify(payload),
     }),
-  holdBooking: (authHeader: string, vehicleId: number, from: string, to: string) =>
+  holdBooking: (authHeader: string, vehicleId: number, from: string, to: string, voucherCode?: string) =>
     apiFetch<{ bookingId: number; total: number; deposit: number; expiresAt: string }>(
       "/api/customer/bookings/holds",
       {
         method: "POST",
         authHeader,
-        body: JSON.stringify({ vehicleId, from, to }),
+        body: JSON.stringify({ vehicleId, from, to, voucherCode }),
       }
     ),
   payDeposit: (authHeader: string, bookingId: number, method: string, txCode: string) =>
@@ -122,7 +131,7 @@ export const tnDriveApi = {
   reviewTrip: (
     authHeader: string,
     bookingId: number,
-    payload: { rating: number; comment?: string; photoUrl?: string }
+    payload: { rating: number; comment?: string; photoUrl?: string; photoUrls?: string[] }
   ) =>
     apiFetch<{ bookingId: number; rating: number }>(`/api/customer/bookings/${bookingId}/review`, {
       method: "POST",
@@ -180,7 +189,7 @@ export const tnDriveApi = {
   updateVehicleCondition: (
     authHeader: string,
     vehicleId: number,
-    payload: { status: string; soKm: number; nhienLieu: number; reason?: string }
+    payload: { status: string; soKm: number; nhienLieu: number; reason?: string; photoUrl?: string }
   ) =>
     apiFetch<any>(`/api/staff/vehicles/${vehicleId}/condition`, {
       method: "PATCH",

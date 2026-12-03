@@ -57,7 +57,7 @@ export function StaffSchedule() {
           Xem công việc ngày
           <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
         </label>
-        <p>Danh sách sắp xếp theo giờ nhận xe từ dữ liệu MySQL.</p>
+        <p>Danh sách được sắp xếp theo giờ nhận xe.</p>
       </div>
       <Panel title="Ca trực & nhiệm vụ">
         <DataTable

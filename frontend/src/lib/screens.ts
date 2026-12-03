@@ -6,6 +6,7 @@ customer:[
 make("trang-chu","Trang chủ","home","Tìm và đặt xe nhanh chóng cùng TN DRIVE",false),
 make("dang-ky","Đăng ký tài khoản","auth","Tạo tài khoản bằng số điện thoại chính chủ"),
 make("dang-nhap","Đăng nhập hệ thống","auth","Truy cập tài khoản bằng số điện thoại và mật khẩu"),
+make("ho-so","Thông tin tài khoản","profile","Xem thông tin và đổi mật khẩu",false),
 make("ho-so-kyc","Thông tin cá nhân & KYC","profile","Xác minh CCCD và giấy phép lái xe"),
 make("tim-xe","Tìm xe trống theo lịch","search","Lọc xe theo bãi nhận, thời gian và nhu cầu"),
 make("tro-ly-ai","Tư vấn cùng trợ lý AI","chat","Gợi ý dòng xe theo nhu cầu và ngân sách"),
@@ -30,6 +31,7 @@ make("cap-nhat-xe","Cập nhật tình trạng xe","vehicle-condition","Km, nhi�
 manager:[
 make("dang-nhap","Đăng nhập quản lý","auth","Điều hành hoạt động tại chi nhánh"),
 make("tong-quan","Tổng quan chi nhánh","dashboard","Số đơn, doanh thu, đội xe và lịch giao nhận",false),
+make("ho-so","Thông tin tài khoản","profile","Xem thông tin và đổi mật khẩu",false),
 make("nhan-vien","Nhân viên & phân ca","shift","Lập ca trực và tránh trùng lịch"),
 make("phan-cong","Phân công nhiệm vụ & tài xế","assignment","Điều phối nhân sự theo đơn đã duyệt KYC"),
 make("thong-tin-chi-nhanh","Thông tin chi nhánh","simple","Giờ mở cửa, hotline và ảnh chi nhánh"),
@@ -45,6 +47,7 @@ make("bao-cao","Báo cáo chi nhánh","report","Hiệu suất khai thác xe và 
 admin:[
 make("dang-nhap","Đăng nhập quản trị","auth","Quyền truy cập cấp cao"),
 make("tong-quan","Tổng quan toàn hệ thống","dashboard","Tình hình vận hành trên mọi chi nhánh",false),
+make("ho-so","Thông tin tài khoản","profile","Xem thông tin và đổi mật khẩu",false),
 make("chi-nhanh","Quản lý chi nhánh","branch-admin","Tạo, tạm ngưng và phân bổ quản lý chi nhánh"),
 make("tai-khoan","Tài khoản & phân quyền","staff-admin","Cấp phát, điều chỉnh vai trò và khóa tài khoản"),
 make("danh-muc","Danh mục dùng chung","catalog","Hãng xe, nhóm xe và dịch vụ"),

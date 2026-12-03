@@ -1,4 +1,6 @@
 "use client";
+import {AccountProfile} from "../shared/AccountProfile";
+import {OperationsProvider} from "../shared/OperationsProvider";
 import type {Screen} from "@/lib/types";
 import {ManagerDashboard} from "./Dashboard";
 import {ManagerShifts} from "./StaffShift";
@@ -13,7 +15,8 @@ import {FeeRules} from "./Fees";
 import {Feedback} from "./Feedback";
 import {ManagerReport} from "./Report";
 
-export function ManagerPage({screen}:{screen:Screen}){
+export function ManagerPage({screen}:{screen:Screen}){if(screen.view==="profile")return <AccountProfile role="manager"/>;return <OperationsProvider role="manager"><ManagerContent screen={screen}/></OperationsProvider>;}
+function ManagerContent({screen}:{screen:Screen}){
  switch(screen.view){
   case "dashboard":return <ManagerDashboard/>;
   case "shift":return <ManagerShifts/>;

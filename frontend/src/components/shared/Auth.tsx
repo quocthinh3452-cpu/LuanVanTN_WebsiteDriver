@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, ChevronLeft, ShieldCheck, Eye, EyeOff } from "lucide-react";
 import type { Role } from "@/lib/types";
-import { ROLE_NAMES } from "@/lib/screens";
 import { phoneValid } from "@/lib/rules";
 import { makeBasicAuth, tnDriveApi } from "@/lib/api";
 import { useStore } from "./Store";
@@ -43,7 +42,7 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
         const header = makeBasicAuth(phone, password);
         const me = await tnDriveApi.me(header);
         loginFromApi(me, password, header);
-        toast("Tạo tài khoản thành công (đã lưu vào MySQL).");
+        toast("Tạo tài khoản thành công.");
         router.push("/customer/ho-so-kyc");
         return;
       }
@@ -58,19 +57,12 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
       if (msg.includes("401")) {
         setError("Số điện thoại hoặc mật khẩu không đúng.");
       } else {
-        setError(msg || "Không thể kết nối máy chủ Backend (port 8081).");
+        setError(/failed to fetch|networkerror|load failed/i.test(msg) ? "Không thể kết nối hệ thống. Vui lòng thử lại." : msg || "Không thể đăng nhập. Vui lòng thử lại.");
       }
     } finally {
       setLoading(false);
     }
   }
-
-  const accounts: { [k in Role]: string } = {
-    customer: "0901234567",
-    staff: "0902222222",
-    manager: "0903333333",
-    admin: "0904444444",
-  };
 
   return (
     <div className="auth-layout">
@@ -116,13 +108,6 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
               {loading ? "Đang xử lý..." : register ? "Đăng ký tài khoản" : "Đăng nhập"} <ArrowRight size={18} />
             </button>
           </form>
-          {!register && (
-            <div className="demo-account">
-              <b>Tài khoản MySQL {ROLE_NAMES[role]}:</b>
-              <code>{accounts[role]} / 1234567890</code>
-              <small>Đã kết nối xác thực thật với Spring Boot API (8081).</small>
-            </div>
-          )}
           {role === "customer" && (
             <p className="auth-bottom">
               {register ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
@@ -133,7 +118,7 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
           )}
         </div>
         <div className="auth-security">
-          <ShieldCheck size={17} /> Giao diện TN DRIVE · Kết nối Backend & MySQL
+          <ShieldCheck size={17} /> TN DRIVE · Bảo mật thông tin tài khoản
         </div>
       </section>
     </div>

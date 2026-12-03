@@ -78,7 +78,7 @@ export const bookingStatus:Record<Booking["status"],string>={
  "completed":"Hoàn thành",
  "cancelled":"Đã hủy"
 };
-export const vehicleStatus:Record<Vehicle["status"],string>={
+export const vehicleStatus:Record<Vehicle["status"],string>={inactive:"Ngừng hoạt động",
  ready:"Sẵn sàng",rented:"Đang thuê",cleaning:"Chờ vệ sinh",maintenance:"Đang bảo trì"
 };
 export const kycStatus:Record<string,string>={

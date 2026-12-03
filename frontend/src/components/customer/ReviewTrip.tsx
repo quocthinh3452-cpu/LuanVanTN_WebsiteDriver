@@ -7,6 +7,7 @@ import { useStore } from "../shared/Store";
 import { Heading, Panel, Notice, Textarea, Upload, FormActions, Empty } from "../shared/UI";
 import { queryParam } from "../shared/helpers";
 import { isImage, makeId, nowValue } from "@/lib/rules";
+import {uploadImage} from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 
 export function ReviewTrip() {
@@ -108,11 +109,13 @@ export function ReviewTrip() {
 
     setSubmitting(true);
     try {
-      if (authHeader && /^\d+$/.test(b.id)) {
+      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded=await Promise.all(attachments.map(file=>uploadImage(authHeader,file,"review")));
+      {
         await tnDriveApi.reviewTrip(authHeader, Number(b.id), {
           rating,
           comment,
-          photoUrl: attachments[0] ? `/uploads/reviews/${attachments[0].name}` : undefined,
+          photoUrls: uploaded,
         });
       }
 
@@ -122,7 +125,7 @@ export function ReviewTrip() {
         personId: b.personId,
         stars: rating,
         comment,
-        images: attachments.map((file) => file.name),
+        images: uploaded,
         reply: "",
       };
       mutate((d) => ({
@@ -130,7 +133,7 @@ export function ReviewTrip() {
         reviews: [review, ...d.reviews],
         bookings: d.bookings.map((x) => (x.id === b.id ? { ...x, reviewId: review.id } : x)),
       }));
-      toast("Cảm ơn bạn! Đánh giá đã được lưu vào MySQL.");
+      toast("Cảm ơn bạn! Đánh giá đã được ghi nhận.");
       router.push("/customer/don-thue");
     } catch (err: any) {
       toast(err?.message || "Gửi đánh giá thất bại.", "bad");
