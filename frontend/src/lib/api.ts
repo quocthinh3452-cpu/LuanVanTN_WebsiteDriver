@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
 
 export function makeBasicAuth(phone: string, password: string) {
   return "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode(`${phone}:${password}`)));
@@ -41,6 +41,18 @@ export interface ApiBranch {
   address: string;
   phone: string;
   active: boolean;
+}
+
+// [MỚI] Kiểu dữ liệu khớp với record OcrResult trả về từ FptAiOcrService ở Backend
+export interface ApiOcrResult {
+  type: "cccd" | "gplx";
+  idNumber: string;      // Số CCCD (12 số) hoặc số GPLX
+  fullName: string;      // Họ tên trên giấy tờ
+  dob: string;           // Ngày sinh (yyyy-MM-dd)
+  expiryDate: string;    // Ngày hết hạn (yyyy-MM-dd, dùng cho GPLX)
+  licenseClass: string;  // Hạng GPLX đã chuẩn hóa (B, B1, C, D)
+  address: string;       // Địa chỉ trên giấy tờ
+  demoMode: boolean;     // true nếu backend đang bật fpt.ai.demo-mode: true
 }
 
 export const tnDriveApi = {
@@ -91,6 +103,19 @@ export const tnDriveApi = {
   myBookings: (authHeader: string) => apiFetch<any[]>("/api/customer/bookings", { authHeader }),
   myBookingDetails: (authHeader: string) =>
     apiFetch<any[]>("/api/customer/bookings/detail", { authHeader }),
+
+  // [MỚI] Gửi ảnh CCCD mặt trước ("cccd") hoặc ảnh GPLX ("gplx") lên Backend để quét OCR
+  scanKycDocument: (authHeader: string, type: "cccd" | "gplx", file: File) => {
+    const formData = new FormData();
+    formData.append("type", type);
+    formData.append("file", file);
+    return apiFetch<ApiOcrResult>("/api/customer/kyc/ocr", {
+      method: "POST",
+      authHeader,
+      body: formData,
+    });
+  },
+
   submitKyc: (
     authHeader: string,
     payload: {

@@ -8,20 +8,27 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import tndrive.application.usecase.BookingUseCases;
 import tndrive.domain.Booking;
 import tndrive.domain.HoldReceipt;
 import tndrive.domain.RentalPeriod;
+// [MỚI] Import service xử lý OCR FPT.AI và record kết quả OcrResult
+import tndrive.infrastructure.ocr.FptAiOcrService;
+import tndrive.infrastructure.ocr.FptAiOcrService.OcrResult;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api")
@@ -30,12 +37,21 @@ public class CustomerController {
     private final JdbcTemplate jdbc;
     private final PasswordEncoder encoder;
     private final tndrive.application.usecase.MediaUseCases media;
+    // [MỚI] Khai báo dependency FptAiOcrService để gọi API bóc tách thông tin CCCD / GPLX
+    private final FptAiOcrService ocrService;
     private final java.util.Map<String,Long> guestUploads=new java.util.concurrent.ConcurrentHashMap<>();
 
-    public CustomerController(BookingUseCases bookings, JdbcTemplate jdbc, PasswordEncoder encoder,tndrive.application.usecase.MediaUseCases media) {
+    // [MỚI] Inject thêm FptAiOcrService vào constructor (Spring Boot tự động cấp phát bean này)
+    public CustomerController(BookingUseCases bookings,
+                              JdbcTemplate jdbc,
+                              PasswordEncoder encoder,
+                              tndrive.application.usecase.MediaUseCases media,
+                              FptAiOcrService ocrService) {
         this.bookings = bookings;
         this.jdbc = jdbc;
-        this.encoder = encoder;this.media=media;
+        this.encoder = encoder;
+        this.media = media;
+        this.ocrService = ocrService;
     }
 
     public record BookingResponse(long id, long vehicleId, String status, LocalDateTime from,
@@ -151,9 +167,9 @@ public class CustomerController {
     @PostMapping(value="/public/quick-booking",consumes=org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
     public java.util.Map<String,Object> quickBooking(@RequestParam String name,@RequestParam String phone,@RequestParam String tempPassword,
-        @RequestParam long vehicleId,@RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-        @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
-        @RequestParam org.springframework.web.multipart.MultipartFile file,jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
+                                                     @RequestParam long vehicleId,@RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+                                                     @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+                                                     @RequestParam org.springframework.web.multipart.MultipartFile file,jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
         if(!phone.matches("0[0-9]{9}")||name.isBlank()||name.length()>100||tempPassword.length()<12||tempPassword.length()>64||!from.isAfter(LocalDateTime.now())||!to.isAfter(from))throw new IllegalArgumentException("Thông tin đặt nhanh không hợp lệ");
         if(jdbc.queryForObject("SELECT COUNT(*) FROM tai_khoan WHERE so_dien_thoai=?",Integer.class,phone)>0)throw new IllegalArgumentException("Số điện thoại đã có tài khoản, vui lòng đăng nhập");
         long now=System.currentTimeMillis();guestUploads.entrySet().removeIf(e->now-e.getValue()>60000);
@@ -167,7 +183,40 @@ public class CustomerController {
         return java.util.Map.of("bookingId",hold.bookingId(),"total",hold.total(),"deposit",hold.deposit(),"expiresAt",hold.expiresAt(),"licensePhotoUrl",url);
     }
 
-    // 4. Nop / cap nhat ho so KYC
+    /* =========================================================================
+     * [MỚI] 4a. Quét OCR tự động từ ảnh CCCD mặt trước hoặc ảnh GPLX
+     * - Đường dẫn đầy đủ: POST /api/customer/kyc/ocr (đã được SecurityConfig bảo vệ cho ROLE_CUSTOMER)
+     * - Nhận FormData gồm 2 trường:
+     *     + type: "cccd" (gọi API idr/vnm) hoặc "gplx" (gọi API dlr/vnm)
+     *     + file: File ảnh chụp giấy tờ (JPG, PNG, WEBP tối đa 5MB)
+     * - Trả về JSON OcrResult để Frontend tự động điền vào form KYC
+     * ========================================================================= */
+    @PostMapping(value = "/customer/kyc/ocr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public OcrResult scanKycDocument(
+            @RequestParam("type") String type,
+            @RequestParam("file") MultipartFile file
+    ) throws IOException {
+        // 1. Kiểm tra file có tồn tại và không rỗng
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ảnh giấy tờ để quét");
+        }
+
+        // 2. Giới hạn dung lượng tối đa 5MB (khớp với giới hạn upload của ImageKit & FPT.AI)
+        if (file.getSize() > 5 * 1024 * 1024) {
+            throw new IllegalArgumentException("Ảnh tối đa 5MB");
+        }
+
+        // 3. Chỉ chấp nhận định dạng ảnh phổ biến, tránh gửi file rác làm tốn lượt gọi API FPT.AI
+        String contentType = file.getContentType();
+        if (contentType == null || !Set.of("image/jpeg", "image/jpg", "image/png", "image/webp").contains(contentType)) {
+            throw new IllegalArgumentException("Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP");
+        }
+
+        // 4. Đẩy mảng byte ảnh sang FptAiOcrService xử lý (tự động dùng mock nếu demo-mode: true)
+        return ocrService.extract(file.getBytes(), file.getOriginalFilename(), type);
+    }
+
+    // 4b. Nop / cap nhat ho so KYC (nhận dữ liệu sau khi khách kiểm tra kết quả OCR và upload 3 ảnh lên ImageKit)
     public record KycRequest(@Pattern(regexp = "^[0-9]{12}$") String soCccd,
                              @NotBlank String soGplx,
                              @NotNull LocalDate ngayHetHanGplx,
