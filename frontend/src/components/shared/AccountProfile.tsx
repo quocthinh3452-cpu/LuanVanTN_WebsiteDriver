@@ -13,27 +13,45 @@ export function AccountProfile({ role }: { role: Role }) {
   const router = useRouter();
   const [me, setMe] = useState<ApiUserMe | null>(null);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     let live = true;
-    setMe(null); setError("");
+    setMe(null);
+    setError("");
     if (authHeader && session?.role === role) {
-      tnDriveApi.me(authHeader).then(value => { if (live) setMe(value); })
-        .catch(e => { if (live) setError(e.message); });
+      tnDriveApi
+        .me(authHeader)
+        .then((value) => {
+          if (live) setMe(value);
+        })
+        .catch((e) => {
+          if (live) setError(e.message);
+        });
     }
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [authHeader, session?.role, role]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!me || !authHeader || !session || busy) return;
-    const form = e.currentTarget, data = new FormData(form);
+    setFormError("");
+    const form = e.currentTarget,
+      data = new FormData(form);
     const name = String(data.get("name") || "").trim();
     const oldPassword = String(data.get("oldPassword") || "");
     const newPassword = String(data.get("newPassword") || "");
     const confirm = String(data.get("confirm") || "");
-    if (!name || name.length > 100 || (newPassword && (!oldPassword || newPassword.length < 10 || new TextEncoder().encode(newPassword).length > 72)) || newPassword !== confirm) {
-      toast("Kiểm tra họ tên, mật khẩu hiện tại, mật khẩu mới và xác nhận.", "bad");
+    if (
+      !name ||
+      name.length > 100 ||
+      (newPassword && (!oldPassword || newPassword.length < 10 || new TextEncoder().encode(newPassword).length > 72)) ||
+      newPassword !== confirm
+    ) {
+      setFormError("Kiểm tra họ tên, mật khẩu hiện tại, mật khẩu mới (tối thiểu 10 ký tự) và xác nhận.");
       return;
     }
     setBusy(true);
@@ -47,35 +65,76 @@ export function AccountProfile({ role }: { role: Role }) {
         return;
       }
       setMe({ ...me, name });
-      mutate(d => ({ ...d, people: d.people.map(p => p.id === session.personId ? { ...p, name, password: "" } : p) }));
+      mutate((d) => ({
+        ...d,
+        people: d.people.map((p) => (p.id === session.personId ? { ...p, name, password: "" } : p)),
+      }));
       toast("Đã cập nhật thông tin cá nhân.");
-    } catch (e) { toast(e instanceof Error ? e.message : "Không thể lưu hồ sơ", "bad"); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Không thể lưu hồ sơ.");
+    } finally {
+      setBusy(false);
+    }
   }
-  const content = !authHeader || session?.role !== role ?
-    <Panel><Link href={`/${role}/dang-nhap`}>Đăng nhập để xem thông tin tài khoản</Link></Panel> :
-    error ? <Panel><Notice type="warning">{error}</Notice></Panel> :
-    !me ? <Panel>Đang tải thông tin tài khoản...</Panel> :
-    <div className="content-grid">
-      <Panel title="Thông tin tài khoản">
-        <div className="spec-grid">
-          <div><span>Họ tên</span><b>{me.name}</b></div>
-          <div><span>Số điện thoại</span><b>{me.phone}</b></div>
-          <div><span>Vai trò</span><b>{ROLE_NAMES[role]}</b></div>
-          {me.branchId !== null && <div><span>Chi nhánh</span><b>{db.branches.find(b => b.id === `b${me.branchId}`)?.name || `#${me.branchId}`}</b></div>}
-        </div>
-        {me.mustChangePassword && <Notice type="warning">Bạn đang sử dụng mật khẩu cấp ban đầu. Hãy đổi mật khẩu riêng.</Notice>}
-        {role === "customer" && <Link href="/customer/ho-so-kyc">Xác minh hồ sơ KYC</Link>}
+
+  const content =
+    !authHeader || session?.role !== role ? (
+      <Panel>
+        <Link href={`/${role}/dang-nhap`}>Đăng nhập để xem thông tin tài khoản</Link>
       </Panel>
-      <Panel title="Cập nhật hồ sơ / Đổi mật khẩu">
-        <form onSubmit={submit} className="form-grid" key={me.id + me.name}>
-          <Field name="name" label="Họ và tên" defaultValue={me.name} required />
-          <Field name="oldPassword" label="Mật khẩu hiện tại (khi đổi)" type="password" />
-          <Field name="newPassword" label="Mật khẩu mới (ít nhất 10 ký tự)" type="password" />
-          <Field name="confirm" label="Xác nhận mật khẩu mới" type="password" />
-          <Button type="submit" disabled={busy}>{busy ? "Đang lưu..." : "Lưu thay đổi"}</Button>
-        </form>
+    ) : error ? (
+      <Panel>
+        <Notice type="error">{error}</Notice>
       </Panel>
-    </div>;
+    ) : !me ? (
+      <Panel>Đang tải thông tin tài khoản...</Panel>
+    ) : (
+      <div className="content-grid">
+        <Panel title="Thông tin tài khoản">
+          <div className="spec-grid">
+            <div>
+              <span>Họ tên</span>
+              <b>{me.name}</b>
+            </div>
+            <div>
+              <span>Số điện thoại</span>
+              <b>{me.phone}</b>
+            </div>
+            <div>
+              <span>Vai trò</span>
+              <b>{ROLE_NAMES[role]}</b>
+            </div>
+            {me.branchId !== null && (
+              <div>
+                <span>Chi nhánh</span>
+                <b>{db.branches.find((b) => b.id === `b${me.branchId}`)?.name || `#${me.branchId}`}</b>
+              </div>
+            )}
+          </div>
+          {me.mustChangePassword && (
+            <Notice type="warning">Bạn đang sử dụng mật khẩu cấp ban đầu. Hãy đổi mật khẩu riêng.</Notice>
+          )}
+          {role === "customer" && <Link href="/customer/ho-so-kyc">Xác minh hồ sơ KYC</Link>}
+        </Panel>
+        <Panel title="Cập nhật hồ sơ / Đổi mật khẩu">
+          {formError && <Notice type="error">{formError}</Notice>}
+          <form
+            onSubmit={submit}
+            onChange={() => formError && setFormError("")}
+            className="form-grid"
+            key={me.id + me.name}
+            noValidate
+          >
+            <Field name="name" label="Họ và tên" defaultValue={me.name} required />
+            <Field name="oldPassword" label="Mật khẩu hiện tại (khi đổi)" type="password" />
+            <Field name="newPassword" label="Mật khẩu mới (ít nhất 10 ký tự)" type="password" />
+            <Field name="confirm" label="Xác nhận mật khẩu mới" type="password" />
+            <Button type="submit" disabled={busy}>
+              {busy ? "Đang lưu..." : "Lưu thay đổi"}
+            </Button>
+          </form>
+        </Panel>
+      </div>
+    );
   return role === "customer" ? <div className="container public-page">{content}</div> : content;
 }

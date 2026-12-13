@@ -19,7 +19,7 @@ export function Upload({label,name,required=false,multiple=false,accept=".jpg,.j
  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{(previews.length?previews:currentUrl?.startsWith("https://")?[currentUrl]:[]).map(url=><img key={url} src={url} alt="Ảnh xem trước" style={{width:100,height:80,objectFit:"contain",borderRadius:6}}/>)}</div></label>;
 }
 export const Pill=({children,tone="blue"}:{children:React.ReactNode;tone?:"blue"|"green"|"orange"|"red"|"gray"})=><span className={"pill "+tone}>{children}</span>;
-export const Notice=({children,type="info"}:{children:React.ReactNode;type?:"info"|"warning"|"success"})=><div className={"notice "+type}>{type==="warning"?<AlertTriangle size={19}/>:<Check size={19}/>}<div>{children}</div></div>;
+export const Notice=({children,type="info"}:{children:React.ReactNode;type?:"info"|"warning"|"success"|"error"})=><div className={"notice "+type} role={type==="error"||type==="warning"?"alert":undefined}>{type==="error"?<XCircle size={19}/>:type==="warning"?<AlertTriangle size={19}/>:<Check size={19}/>}<div>{children}</div></div>;
 export const Empty=({title="Chưa có dữ liệu",desc}:{title?:string;desc?:string})=><div className="empty"><Search size={28}/><b>{title}</b>{desc&&<p>{desc}</p>}</div>;
 export const VehicleCard=({vehicle,onPick}:{vehicle:Vehicle;onPick:(id:string)=>void})=><article className="car-card"><div className="car-photo">{vehicle.image?.trim()?<img src={vehicle.image} alt={"Ảnh xe "+vehicle.name} onError={e=>{e.currentTarget.style.display="none";}}/>:<div className="vehicle-photo-empty">Chưa có ảnh xe</div>}<span className="available">Xe đang hiển thị</span></div><div className="car-detail"><div className="car-title"><h3>{vehicle.name}</h3></div><p>{vehicle.seats} chỗ · {vehicle.category} · {vehicle.brand}</p><small>Biển số: {vehicle.plate}</small><div className="car-bottom"><div><b>{money(vehicle.pricePerDay)}</b><small> / ngày</small></div><Button onClick={()=>onPick(vehicle.id)}>Chi tiết <ArrowRight size={16}/></Button></div></div></article>;
 export const BookingBadge=({booking}:{booking:Booking})=><Pill tone={booking.status==="cancelled"?"red":booking.status==="completed"?"green":booking.status==="holding"?"orange":"blue"}>{bookingStatus[booking.status]}</Pill>;
@@ -27,7 +27,6 @@ export const VehicleBadge=({vehicle}:{vehicle:Vehicle})=><Pill tone={vehicle.sta
 export const DataTable=({headers,rows}:{headers:string[];rows:React.ReactNode[][]})=><div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table>{rows.length===0&&<Empty/>}</div>;
 export const MetricGrid=({items}:{items:{label:string;value:string;detail?:string}[]})=><div className="metric-grid">{items.map((m,i)=><div className="metric" key={m.label}><div className="metric-glyph">{["↗","✓","▥","◷"][i%4]}</div><span>{m.label}</span><strong>{m.value}</strong>{m.detail&&<small>{m.detail}</small>}</div>)}</div>;
 
-// Nút biểu tượng nhất quán: trên bảng chỉ hiển thị icon, nhưng vẫn có tooltip, nhãn cho screen reader.
 export type ActionName="add"|"edit"|"delete"|"cancel"|"view"|"transfer"|"lock"|"unlock"|"download"|"approve"|"message"|"check"|"clock"|"send"|"reset"|"profile"|"settings"|"review";
 const actionIcons={add:Plus,edit:Pencil,delete:Trash2,cancel:XCircle,view:Eye,transfer:MoveRight,lock:Ban,unlock:RotateCcw,download:FileDown,approve:ClipboardCheck,message:MessageSquare,check:CheckCircle2,clock:Clock,send:Send,reset:RotateCcw,profile:UserRound,settings:Settings2,review:Star};
 export function ActionIcon({action,label,onClick,disabled=false,showLabel=false,destructive=false}:{action:ActionName;label:string;onClick:()=>void;disabled?:boolean;showLabel?:boolean;destructive?:boolean}){
@@ -36,17 +35,55 @@ export function ActionIcon({action,label,onClick,disabled=false,showLabel=false,
 }
 export function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){
  const closeRef=useRef<HTMLButtonElement>(null);
+ const contentRef=useRef<HTMLDivElement>(null);
  const currentClose=useRef(onClose);
+ const [modalError,setModalError]=useState("");
  useEffect(()=>{currentClose.current=onClose;},[onClose]);
  useEffect(()=>{
   const prev=document.body.style.overflow;document.body.style.overflow="hidden";
   const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape")currentClose.current();};
-  window.addEventListener("keydown",onKey);closeRef.current?.focus();
-  return ()=>{document.body.style.overflow=prev;window.removeEventListener("keydown",onKey);};
+  const onErr=(e:Event)=>{
+   const msg=(e as CustomEvent<string>).detail||"";
+   setModalError(msg);
+   contentRef.current?.scrollTo({top:0,behavior:"smooth"});
+  };
+  const onOk=()=>setModalError("");
+  window.addEventListener("keydown",onKey);
+  window.addEventListener("tndrive:modal-error",onErr);
+  window.addEventListener("tndrive:form-success",onOk);
+  closeRef.current?.focus();
+  return ()=>{
+   document.body.style.overflow=prev;
+   window.removeEventListener("keydown",onKey);
+   window.removeEventListener("tndrive:modal-error",onErr);
+   window.removeEventListener("tndrive:form-success",onOk);
+  };
  },[]);
- return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-head"><div><span className="modal-kicker">TN DRIVE · THAO TÁC</span><h2>{title}</h2></div><button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Đóng cửa sổ"><X size={20}/></button></div><div className="modal-content">{children}</div></div></div>;
+ return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+   <div className="modal-head"><div><span className="modal-kicker">TN DRIVE · THAO TÁC</span><h2>{title}</h2></div><button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Đóng cửa sổ"><X size={20}/></button></div>
+   <div
+    ref={contentRef}
+    className="modal-content"
+    onSubmitCapture={()=>setModalError("")}
+    onInputCapture={()=>{if(modalError)setModalError("");}}
+    onChangeCapture={()=>{if(modalError)setModalError("");}}
+    onInvalidCapture={e=>{
+     e.preventDefault();
+     const el=e.target as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement;
+     const firstInvalid=el.form?.querySelector(":invalid") as HTMLElement|null;
+     if(firstInvalid&&firstInvalid!==el)return;
+     setModalError(el.validationMessage||"Vui lòng nhập đầy đủ và đúng định dạng thông tin bắt buộc (*).");
+     contentRef.current?.scrollTo({top:0,behavior:"smooth"});
+     el.focus();
+    }}
+   >
+    {modalError&&<Notice type="error">{modalError}</Notice>}
+    {children}
+   </div>
+  </div>
+ </div>;
 }
-// Self-contained popup: tránh render biểu mẫu dài trên trang danh sách.
 export function FormPopup({title,trigger,description,children,open,onOpenChange,kind="add",disabled=false}:{title:string;trigger:string;description?:string;children:React.ReactNode;open?:boolean;onOpenChange?:(open:boolean)=>void;kind?:"add"|"edit"|"settings";disabled?:boolean}){
  const [localOpen,setLocalOpen]=useState(false);
  const shown=open===undefined?localOpen:open;
@@ -54,7 +91,6 @@ export function FormPopup({title,trigger,description,children,open,onOpenChange,
  const changeRef=useRef(change);
  useEffect(()=>{changeRef.current=change;});
  useEffect(()=>{if(!shown)return;
-  // Only a confirmed successful application mutation closes the popup. Failed validations keep it open.
   const saved=()=>changeRef.current(false);
   window.addEventListener("tndrive:form-success",saved);
   return ()=>window.removeEventListener("tndrive:form-success",saved);

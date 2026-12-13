@@ -7,7 +7,7 @@ import { useStore } from "../shared/Store";
 import { Heading, Panel, Notice, Textarea, Upload, FormActions, Empty } from "../shared/UI";
 import { queryParam } from "../shared/helpers";
 import { isImage, makeId, nowValue } from "@/lib/rules";
-import {uploadImage} from "@/lib/media";
+import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 
 export function ReviewTrip() {
@@ -15,7 +15,8 @@ export function ReviewTrip() {
     router = useRouter();
   const [bookingId, setBookingId] = useState(""),
     [rating, setRating] = useState(5),
-    [submitting, setSubmitting] = useState(false);
+    [submitting, setSubmitting] = useState(false),
+    [formError, setFormError] = useState("");
 
   useEffect(() => {
     setBookingId(queryParam("don"));
@@ -91,33 +92,32 @@ export function ReviewTrip() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setFormError("");
     if (!b) {
-      toast("Đơn không đủ điều kiện đánh giá.", "bad");
+      setFormError("Đơn không đủ điều kiện đánh giá.");
       return;
     }
     const f = new FormData(e.currentTarget),
       comment = String(f.get("comment") || "").trim();
     const attachments = f.getAll("images").filter((x) => x instanceof File && x.size > 0) as File[];
     if (!comment) {
-      toast("Vui lòng nhập nội dung đánh giá.", "bad");
+      setFormError("Vui lòng nhập nội dung đánh giá.");
       return;
     }
     if (attachments.length > 5 || attachments.some((x) => !isImage(x))) {
-      toast("Chỉ nhận tối đa 5 ảnh JPG/PNG dưới 5MB mỗi ảnh.", "bad");
+      setFormError("Chỉ nhận tối đa 5 ảnh JPG/PNG dưới 5MB mỗi ảnh.");
       return;
     }
 
     setSubmitting(true);
     try {
-      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
-      const uploaded=await Promise.all(attachments.map(file=>uploadImage(authHeader,file,"review")));
-      {
-        await tnDriveApi.reviewTrip(authHeader, Number(b.id), {
-          rating,
-          comment,
-          photoUrls: uploaded,
-        });
-      }
+      if (!authHeader || !/^\d+$/.test(b.id)) throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded = await Promise.all(attachments.map((file) => uploadImage(authHeader, file, "review")));
+      await tnDriveApi.reviewTrip(authHeader, Number(b.id), {
+        rating,
+        comment,
+        photoUrls: uploaded,
+      });
 
       const review: Review = {
         id: makeId("RV"),
@@ -136,7 +136,7 @@ export function ReviewTrip() {
       toast("Cảm ơn bạn! Đánh giá đã được ghi nhận.");
       router.push("/customer/don-thue");
     } catch (err: any) {
-      toast(err?.message || "Gửi đánh giá thất bại.", "bad");
+      setFormError(err?.message || "Gửi đánh giá thất bại.");
     } finally {
       setSubmitting(false);
     }
@@ -157,31 +157,34 @@ export function ReviewTrip() {
               desc="Hoàn thành thủ tục trả xe trước khi đánh giá."
             />
           ) : (
-            <form onSubmit={submit}>
-              <label className="field">
-                <span>Chuyến đi</span>
-                <select value={b.id} onChange={(e) => setBookingId(e.target.value)}>
-                  {eligible.map((x) => (
-                    <option value={x.id} key={x.id}>
-                      #{x.id} · {db.vehicles.find((v) => v.id === x.vehicleId)?.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="field">
-                <span>Mức độ hài lòng</span>
-                <div className="stars">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button type="button" key={n} onClick={() => setRating(n)} aria-label={`${n} sao`}>
-                      <Star size={30} color="#E8A72D" fill={n <= rating ? "#E8A72D" : "none"} />
-                    </button>
-                  ))}
+            <>
+              {formError && <Notice type="error">{formError}</Notice>}
+              <form onSubmit={submit} onChange={() => formError && setFormError("")} noValidate>
+                <label className="field">
+                  <span>Chuyến đi</span>
+                  <select value={b.id} onChange={(e) => setBookingId(e.target.value)}>
+                    {eligible.map((x) => (
+                      <option value={x.id} key={x.id}>
+                        #{x.id} · {db.vehicles.find((v) => v.id === x.vehicleId)?.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="field">
+                  <span>Mức độ hài lòng</span>
+                  <div className="stars">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button type="button" key={n} onClick={() => setRating(n)} aria-label={`${n} sao`}>
+                        <Star size={30} color="#E8A72D" fill={n <= rating ? "#E8A72D" : "none"} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <Textarea name="comment" label="Nội dung nhận xét" required />
-              <Upload name="images" label="Ảnh trải nghiệm (tối đa 5)" multiple />
-              <FormActions label={submitting ? "Đang gửi..." : "Gửi đánh giá"} />
-            </form>
+                <Textarea name="comment" label="Nội dung nhận xét" required />
+                <Upload name="images" label="Ảnh trải nghiệm (tối đa 5)" multiple />
+                <FormActions label={submitting ? "Đang gửi..." : "Gửi đánh giá"} />
+              </form>
+            </>
           )}
         </Panel>
         <Panel title="Quy định phản hồi">

@@ -213,11 +213,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }
 
   function toast(text: string, kind: "good" | "bad" = "good") {
+    if (kind === "bad" && typeof window !== "undefined" && document.querySelector(".modal-content")) {
+      window.dispatchEvent(new CustomEvent("tndrive:modal-error", { detail: text }));
+      return;
+    }
     setMessage({ text, kind });
     if (kind === "good" && typeof window !== "undefined") window.dispatchEvent(new Event("tndrive:form-success"));
     setTimeout(() => setMessage(null), 4200);
   }
-
+  
   if (!db)
     return (
       <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", fontFamily: "Arial", color: "#1765d8" }}>

@@ -5,13 +5,13 @@ import { Search } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { VehicleCard, Heading, Panel, Notice, Empty } from "../shared/UI";
 import { futureHours } from "../shared/time";
-import { available, days, validRange } from "@/lib/rules";
+import { days, validRange } from "@/lib/rules";
 import { tnDriveApi } from "@/lib/api";
 
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 
 export function SearchCars() {
-  const { db, publicVehicles, catalogError, toast } = useStore(),
+  const { db, publicVehicles, catalogError } = useStore(),
     router = useRouter();
   const [branch, setBranch] = useState("b1"),
     [start, setStart] = useState(futureHours(24)),
@@ -20,7 +20,9 @@ export function SearchCars() {
     [category, setCategory] = useState(""),
     [maxPrice, setMaxPrice] = useState(""),
     [realIds, setRealIds] = useState<string[]>([]),
-    [loadedApi, setLoadedApi] = useState(false), [searchError,setSearchError]=useState("");
+    [loadedApi, setLoadedApi] = useState(false),
+    [searchError, setSearchError] = useState(""),
+    [formError, setFormError] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -29,29 +31,53 @@ export function SearchCars() {
     if (params.get("end")) setEnd(params.get("end")!);
   }, []);
 
-  useEffect(()=>{if(!db.branches.some(b=>b.active&&b.id===branch))setBranch(db.branches.find(b=>b.active)?.id||"");},[branch,db.branches]);
   useEffect(() => {
-    let live=true;setLoadedApi(false);setRealIds([]);setSearchError("");
-    if(!validRange(start,end)||!/^b\d+$/.test(branch))return;
-    tnDriveApi.availableVehicles(Number(branch.slice(1)),toLocalIso(start),toLocalIso(end)).then(rows=>{if(live){setRealIds(rows.map(c=>`v${c.id}`));setLoadedApi(true);}}).catch(e=>{if(live)setSearchError(e.message||"Không kiểm tra được lịch xe");});
-    return()=>{live=false;};
-  },[branch,start,end]);
-  const okay=validRange(start,end);
-  const pool=loadedApi?(publicVehicles||[]).filter(v=>realIds.includes(v.id)):[];
-  const cars=pool.filter(v=>v.branchId===branch&&(!brand||v.brand===brand)&&(!category||v.category===category)&&(!maxPrice||v.pricePerDay<=Number(maxPrice))&&okay);
+    if (!db.branches.some((b) => b.active && b.id === branch)) setBranch(db.branches.find((b) => b.active)?.id || "");
+  }, [branch, db.branches]);
+
+  useEffect(() => {
+    let live = true;
+    setLoadedApi(false);
+    setRealIds([]);
+    setSearchError("");
+    if (!validRange(start, end) || !/^b\d+$/.test(branch)) return;
+    tnDriveApi
+      .availableVehicles(Number(branch.slice(1)), toLocalIso(start), toLocalIso(end))
+      .then((rows) => {
+        if (live) {
+          setRealIds(rows.map((c) => `v${c.id}`));
+          setLoadedApi(true);
+        }
+      })
+      .catch((e) => {
+        if (live) setSearchError(e.message || "Không kiểm tra được lịch xe");
+      });
+    return () => {
+      live = false;
+    };
+  }, [branch, start, end]);
+
+  const okay = validRange(start, end);
+  const pool = loadedApi ? (publicVehicles || []).filter((v) => realIds.includes(v.id)) : [];
+  const cars = pool.filter(
+    (v) =>
+      v.branchId === branch &&
+      (!brand || v.brand === brand) &&
+      (!category || v.category === category) &&
+      (!maxPrice || v.pricePerDay <= Number(maxPrice)) &&
+      okay
+  );
 
   function find(e: FormEvent) {
     e.preventDefault();
+    setFormError("");
     if (!validRange(start, end)) {
-      toast("Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.", "bad");
-      return;
+      setFormError("Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.");
     }
   }
 
   function pick(id: string) {
-    router.push(
-      `/customer/chi-tiet-xe?xe=${id}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
-    );
+    router.push(`/customer/chi-tiet-xe?xe=${id}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
   }
 
   return (
@@ -63,7 +89,8 @@ export function SearchCars() {
       />
       <div className="search-layout">
         <Panel title="Tìm kiếm & bộ lọc">
-          <form onSubmit={find} className="filter-form">
+          {formError && <Notice type="error">{formError}</Notice>}
+          <form onSubmit={find} onChange={() => formError && setFormError("")} className="filter-form" noValidate>
             <label className="field">
               Chi nhánh nhận xe
               <select value={branch} onChange={(e) => setBranch(e.target.value)}>
@@ -125,7 +152,11 @@ export function SearchCars() {
               {db.branches.find((b) => b.id === branch)?.name} · {days(start, end)} ngày thuê
             </span>
           </div>
-          {catalogError||searchError?<Empty title={catalogError||searchError}/>:!loadedApi&&okay?<p role="status">Đang kiểm tra lịch xe...</p>:cars.length ? (
+          {catalogError || searchError ? (
+            <Empty title={catalogError || searchError} />
+          ) : !loadedApi && okay ? (
+            <p role="status">Đang kiểm tra lịch xe...</p>
+          ) : cars.length ? (
             <div className="car-grid compact">
               {cars.map((v) => (
                 <VehicleCard key={v.id} vehicle={v} onPick={pick} />

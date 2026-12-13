@@ -1,96 +1,146 @@
 "use client";
-import { useState, useEffect } from "react";
-import { ArrowRight, Send, MessageCircle } from "lucide-react";
+import Link from "next/link";
+import { useState, useEffect, useRef } from "react";
+import { ArrowRight, Send, MessageCircle, LogIn, Sparkles } from "lucide-react";
 import { useStore } from "../shared/Store";
-import { Heading, Panel, Pill } from "../shared/UI";
-import { money } from "@/lib/rules";
-import { futureHours } from "../shared/time";
+import { Heading, Panel, Pill, Notice } from "../shared/UI";
 import { tnDriveApi } from "@/lib/api";
 
-const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
+type ChatMessage = {
+  who: "bot" | "me";
+  message: string;
+  requireLogin?: boolean;
+};
+
+const LOGGED_IN_SUGGESTIONS = [
+  "Kiểm tra trạng thái hồ sơ KYC và đơn thuê gần nhất của tôi",
+  "Tư vấn chọn xe 7 chỗ phù hợp đi gia đình 3 ngày và mã voucher tốt nhất",
+  "Tính dự kiến tiền cọc 30% và quy định phạt nguội sau khi trả xe",
+  "Chi nhánh nào đang có xe sẵn sàng giá dưới 1 triệu/ngày?",
+];
 
 export function Chat() {
-  const { db } = useStore(),
-    [text, setText] = useState(""),
-    [realCars, setRealCars] = useState<any[]>([]),
-    [messages, setMessages] = useState<{ who: "bot" | "me"; message: string }[]>([
-      {
-        who: "bot",
-        message: "Xin chào! Mình có thể gợi ý xe theo số chỗ, ngân sách và chi nhánh từ dữ liệu TN DRIVE.",
-      },
-    ]);
+  const { session, authHeader } = useStore();
+  const isLoggedIn = Boolean(session && authHeader);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [guestTopics, setGuestTopics] = useState<string[]>([
+    "Bảng giá xe 5 chỗ và 7 chỗ hiện có?",
+    "Địa chỉ các chi nhánh TN DRIVE ở đâu?",
+    "Đặt cọc bao nhiêu phần trăm khi thuê xe?",
+    "Cần chuẩn bị giấy tờ gì để thuê xe?",
+  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      who: "bot",
+      message: isLoggedIn
+        ? "Xin chào! Mình là trợ lý AI Gemini của TN DRIVE. Mình có thể tư vấn chuyên sâu dòng xe, kiểm tra trạng thái KYC, đơn thuê và ưu đãi phù hợp cho tài khoản của bạn."
+        : "Xin chào! Bạn đang ở chế độ Khách vãng lai. Mình có thể hỗ trợ các câu hỏi cơ bản về bảng giá xe, chi nhánh và thủ tục. Đăng nhập để mở khóa tư vấn chuyên sâu cùng Gemini AI.",
+    },
+  ]);
 
   useEffect(() => {
-    const start = toLocalIso(futureHours(24));
-    const end = toLocalIso(futureHours(48));
-    Promise.all([
-      tnDriveApi.availableVehicles(1, start, end).catch(() => []),
-      tnDriveApi.availableVehicles(2, start, end).catch(() => []),
-    ]).then((groups) => {
-      const merged = groups.flat();
-      if (merged.length > 0) setRealCars(merged);
-    });
+    tnDriveApi
+      .publicChatConfig()
+      .then((cfg) => {
+        if (Array.isArray(cfg.guestTopics) && cfg.guestTopics.length > 0) {
+          setGuestTopics(cfg.guestTopics.map((t) => t.question));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const reply = (q: string) => {
-    const norm = q.toLowerCase();
-    if (!db.ai.enabled) return "Chatbot đang tạm ngưng. Bạn vui lòng liên hệ chi nhánh.";
-    if (!/xe|thuê|7 chỗ|5 chỗ|sedan|suv|giá|cọc|giấy tờ|gplx|cccd|chuyến|chi nhánh|đặt/.test(norm))
-      return "Mình chỉ tư vấn về thuê xe TN DRIVE. Bạn có thể hỏi loại xe, giá hoặc thủ tục đặt xe.";
-    if (/cọc|thanh toán/.test(norm))
-      return "TN DRIVE yêu cầu cọc trước 30% trong thời gian giữ chỗ, 70% còn lại được thu khi bàn giao xe.";
-    if (/giấy tờ|gplx|cccd/.test(norm))
-      return "Bạn cần hồ sơ CCCD và GPLX để nhân viên duyệt KYC trước khi nhận xe.";
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, sending]);
 
-    let candidates =
-      realCars.length > 0
-        ? realCars.map((c) => ({
-            name: c.model || c.name,
-            seats: Number(c.seats || 5),
-            pricePerDay: Number(c.pricePerDay || 0),
-          }))
-        : db.vehicles.filter((v) => v.status === "ready");
+  async function send(q = text) {
+    const query = q.trim();
+    if (!query || sending) return;
 
-    if (norm.includes("7 chỗ")) candidates = candidates.filter((v) => v.seats === 7);
-    if (norm.includes("5 chỗ")) candidates = candidates.filter((v) => v.seats === 5);
-    if (norm.includes("dưới 1 triệu")) candidates = candidates.filter((v) => v.pricePerDay < 1000000);
-
-    return candidates.length
-      ? "Gợi ý xe hiện có: " +
-          candidates
-            .slice(0, 4)
-            .map((v) => `${v.name} (${money(v.pricePerDay)}/ngày)`)
-            .join("; ") +
-          ". Hãy vào 'Tìm xe' để kiểm tra lịch trống trước khi đặt."
-      : "Chưa có xe phù hợp bộ lọc. Hãy thử ngân sách hoặc số chỗ khác.";
-  };
-
-  function send(q = text) {
-    if (!q.trim()) return;
-    setMessages((a) => [...a, { who: "me", message: q }, { who: "bot", message: reply(q) }]);
+    const nextMessages: ChatMessage[] = [...messages, { who: "me", message: query }];
+    setMessages(nextMessages);
     setText("");
+    setSending(true);
+
+    try {
+      if (isLoggedIn && authHeader) {
+        const history = nextMessages.slice(-6).map((m) => ({
+          role: m.who === "me" ? ("user" as const) : ("bot" as const),
+          text: m.message,
+        }));
+        const res = await tnDriveApi.customerChat(authHeader, query, history);
+        setMessages((prev) => [
+          ...prev,
+          { who: "bot", message: res.reply, requireLogin: res.requireLogin },
+        ]);
+      } else {
+        const res = await tnDriveApi.publicChat(query);
+        setMessages((prev) => [
+          ...prev,
+          { who: "bot", message: res.reply, requireLogin: res.requireLogin },
+        ]);
+      }
+    } catch (err: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          who: "bot",
+          message: err?.message || "Không thể kết nối trợ lý tư vấn lúc này. Vui lòng thử lại.",
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
   }
+
+  const suggestions = isLoggedIn ? LOGGED_IN_SUGGESTIONS : guestTopics;
 
   return (
     <div className="container public-page">
       <Heading
         eyebrow="HỖ TRỢ KHÁCH HÀNG"
         title="Trợ lý tư vấn TN DRIVE"
-        desc="Tư vấn xe trực tiếp theo danh sách phương tiện khả dụng trong hệ thống."
+        desc={
+          isLoggedIn
+            ? "Chế độ thành viên: Trợ lý Gemini kết nối dữ liệu hồ sơ, đơn thuê và đội xe theo thời gian thực."
+            : "Chế độ khách vãng lai: Hỗ trợ hỏi đáp cơ bản từ dữ liệu hệ thống. Đăng nhập để tư vấn chuyên sâu."
+        }
       />
       <div className="content-grid">
         <Panel className="chat-panel">
           <div className="chat-head">
             <MessageCircle size={20} />
             <b>TN DRIVE Assistant</b>
-            <Pill tone="blue">Trực tuyến</Pill>
+            {isLoggedIn ? (
+              <Pill tone="green">
+                <Sparkles size={12} style={{ marginRight: 4 }} /> Gemini AI Chuyên sâu
+              </Pill>
+            ) : (
+              <Pill tone="orange">Khách vãng lai · Cơ bản</Pill>
+            )}
           </div>
           <div className="chat-messages">
             {messages.map((m, i) => (
-              <div key={i} className={"chat-bubble " + m.who}>
-                {m.message}
+              <div key={i} className={"chat-bubble " + m.who} style={{ whiteSpace: "pre-line" }}>
+                <div>{m.message}</div>
+                {m.requireLogin && !isLoggedIn && (
+                  <div style={{ marginTop: 10 }}>
+                    <Link className="btn" href="/customer/dang-nhap">
+                      <LogIn size={16} /> Đăng nhập để tư vấn chuyên sâu
+                    </Link>
+                  </div>
+                )}
               </div>
             ))}
+            {sending && (
+              <div className="chat-bubble bot">
+                {isLoggedIn ? "Gemini đang phân tích dữ liệu và soạn câu trả lời..." : "Đang tra cứu thông tin cơ bản..."}
+              </div>
+            )}
+            <div ref={bottomRef} />
           </div>
           <form
             className="chat-input"
@@ -102,28 +152,40 @@ export function Chat() {
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Ví dụ: Tôi cần xe 7 chỗ dưới 1 triệu"
+              disabled={sending}
+              placeholder={
+                isLoggedIn
+                  ? "Hỏi Gemini về xe trống, hồ sơ KYC, đơn thuê, voucher..."
+                  : "Chọn câu hỏi cơ bản bên phải hoặc hỏi về giá xe, chi nhánh..."
+              }
             />
-            <button className="btn" type="submit">
+            <button className="btn" type="submit" disabled={sending || !text.trim()}>
               <Send size={17} />
             </button>
           </form>
         </Panel>
-        <Panel title="Gợi ý câu hỏi">
-          <div className="faq-buttons">
-            {[
-              "Có xe 7 chỗ dưới 1 triệu không?",
-              "Cọc bao nhiêu phần trăm?",
-              "Cần giấy tờ gì để thuê xe?",
-              "Tôi muốn thuê xe 5 chỗ",
-            ].map((x) => (
-              <button key={x} onClick={() => send(x)}>
-                {x}
-                <ArrowRight size={16} />
-              </button>
-            ))}
-          </div>
-        </Panel>
+
+        <div>
+          <Panel title={isLoggedIn ? "Gợi ý tư vấn chuyên sâu (Gemini)" : "Câu hỏi cơ bản (Khách vãng lai)"}>
+            <div className="faq-buttons">
+              {suggestions.map((x) => (
+                <button key={x} type="button" onClick={() => send(x)} disabled={sending}>
+                  <span>{x}</span>
+                  <ArrowRight size={16} />
+                </button>
+              ))}
+            </div>
+          </Panel>
+          {!isLoggedIn && (
+            <Notice type="warning">
+              Bạn chưa đăng nhập nên chatbot chỉ cung cấp các thông tin cơ bản.{" "}
+              <Link href="/customer/dang-nhap" className="text-link">
+                Đăng nhập ngay
+              </Link>{" "}
+              để được Gemini tư vấn chuyên sâu theo tài khoản.
+            </Notice>
+          )}
+        </div>
       </div>
     </div>
   );

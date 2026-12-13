@@ -118,6 +118,7 @@ code{font-family:Consolas,monospace}
 .notice{display:flex;align-items:flex-start;gap:10px;border:1px solid #cfe1f5;background:#f0f6ff;border-radius:9px;padding:14px 16px;color:#315f95;margin:16px 0;font-size:13px;line-height:1.65}
 .notice svg{flex-shrink:0;margin-top:1px}.notice.warning{border-color:#f0dcaf;background:#fffaf0;color:#93640b}
 .notice.success{background:#effbf5;border-color:#c4e8d5;color:#198053}
+.notice.error{border-color:#f3c2c7;background:#fff2f3;color:#b4232c}
 .notice b{font-weight:700}.muted{color:#8b9bad!important;font-size:12px!important}
 .empty{border:1px dashed #cddbed;border-radius:10px;padding:58px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#92a4b9;gap:9px}
 .empty b{color:#4c6786;font-size:15px}.empty p{max-width:500px}

@@ -17,87 +17,111 @@ export function History() {
 
   useEffect(() => {
     if (!authHeader || !session?.personId) return;
-    tnDriveApi
-      .myBookingDetails(authHeader)
-      .then((rows) => {
-        if (!Array.isArray(rows)) return;
-        const statusMap: Record<string, Booking["status"]> = {
-          cho_coc: "holding",
-          da_coc: "deposited",
-          da_xac_nhan: "kyc-approved",
-          dang_thue: "rented",
-          hoan_thanh: "completed",
-          da_huy: "cancelled",
-        };
+    let live = true;
 
-        mutate((prev) => {
-          const me = prev.people.find((p) => p.id === session.personId);
-          let nextVehicles = [...prev.vehicles];
-          const fallbackCar = nextVehicles[0];
+    const loadDetails = () => {
+      tnDriveApi
+        .myBookingDetails(authHeader)
+        .then((rows) => {
+          if (!live || !Array.isArray(rows)) return;
+          const statusMap: Record<string, Booking["status"]> = {
+            cho_coc: "holding",
+            da_coc: "deposited",
+            da_xac_nhan: "kyc-approved",
+            dang_thue: "rented",
+            hoan_thanh: "completed",
+            da_huy: "cancelled",
+          };
 
-          const apiBookings: Booking[] = rows.map((r: any) => {
-            const bookingId = String(r.id);
-            const vehicleId = `v${r.vehicleId}`;
-            const oldBooking = prev.bookings.find((b) => b.id === bookingId);
+          mutate((prev) => {
+            const me = prev.people.find((p) => p.id === session.personId);
+            const nextVehicles = [...prev.vehicles];
+            const fallbackCar = nextVehicles[0];
 
-            if (fallbackCar && !nextVehicles.some((v) => v.id === vehicleId)) {
-              nextVehicles.unshift({
-                ...fallbackCar,
-                id: vehicleId,
-                name: r.vehicleName || fallbackCar.name,
-                plate: r.plate || fallbackCar.plate,
-                branchId: r.branchId ? `b${r.branchId}` : fallbackCar.branchId,
-              });
-            }
+            const apiBookings: Booking[] = rows.map((r: any) => {
+              const bookingId = String(r.id);
+              const vehicleId = `v${r.vehicleId}`;
+              const oldBooking = prev.bookings.find((b) => b.id === bookingId);
 
-            const mappedStatus = statusMap[r.status] || "holding";
-            const total = Number(r.total || 0);
-            const deposit = Number(r.deposit || 0);
+              if (fallbackCar && !nextVehicles.some((v) => v.id === vehicleId)) {
+                nextVehicles.unshift({
+                  ...fallbackCar,
+                  id: vehicleId,
+                  name: r.vehicleName || fallbackCar.name,
+                  plate: r.plate || fallbackCar.plate,
+                  branchId: r.branchId ? `b${r.branchId}` : fallbackCar.branchId,
+                });
+              }
 
+              const mappedStatus = statusMap[r.status] || "holding";
+              const total = Number(r.total || 0);
+              const deposit = Number(r.deposit || 0);
+              const fineState = r.fineReviewStatus || oldBooking?.fineReview?.state || "chua_ra_soat";
+
+              return {
+                ...oldBooking,
+                id: bookingId,
+                vehicleId,
+                personId: session.personId,
+                name: me?.name || oldBooking?.name || "Khách hàng",
+                phone: me?.phone || oldBooking?.phone || "",
+                start: r.startAt ? new Date(r.startAt).toISOString() : oldBooking?.start || nowValue(),
+                end: r.endAt ? new Date(r.endAt).toISOString() : oldBooking?.end || nowValue(),
+                service: r.service === "co_tai_xe" ? "driver" : "self",
+                addons: oldBooking?.addons || [],
+                voucher: oldBooking?.voucher || "",
+                base: Number(r.baseAmount || total),
+                addonTotal: Number(r.addonAmount || 0),
+                discount: Number(r.discountAmount || 0),
+                total,
+                deposit,
+                balance: Math.max(0, total - deposit),
+                createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : oldBooking?.createdAt || nowValue(),
+                expiresAt: r.expiresAt ? new Date(r.expiresAt).toISOString() : oldBooking?.expiresAt || nowValue(),
+                status: mappedStatus,
+                forfeitedDeposit: mappedStatus === "cancelled" ? deposit : oldBooking?.forfeitedDeposit,
+                reviewId: r.rating != null ? `RV-${bookingId}` : oldBooking?.reviewId,
+                fineReview:
+                  mappedStatus === "completed"
+                    ? {
+                        state: fineState,
+                        note:
+                          r.fineReviewNote ||
+                          oldBooking?.fineReview?.note ||
+                          (fineState === "ket_thuc_theo_doi"
+                            ? "Chi nhánh đã kết thúc theo dõi hậu kiểm phạt nguội."
+                            : "Đơn đã hoàn thành; chi nhánh đang theo dõi hậu kiểm phạt nguội."),
+                        staffCheckoutAt: oldBooking?.fineReview?.staffCheckoutAt || nowValue(),
+                        startedAt: r.fineReviewStartedAt
+                          ? new Date(r.fineReviewStartedAt).toISOString()
+                          : oldBooking?.fineReview?.startedAt || nowValue(),
+                        resolvedAt: r.fineReviewResolvedAt
+                          ? new Date(r.fineReviewResolvedAt).toISOString()
+                          : undefined,
+                      }
+                    : oldBooking?.fineReview,
+              };
+            });
+
+            const localOnly = prev.bookings.filter((b) => !apiBookings.some((a) => a.id === b.id));
             return {
-              ...oldBooking,
-              id: bookingId,
-              vehicleId,
-              personId: session.personId,
-              name: me?.name || oldBooking?.name || "Khách hàng",
-              phone: me?.phone || oldBooking?.phone || "",
-              start: r.startAt ? new Date(r.startAt).toISOString() : oldBooking?.start || nowValue(),
-              end: r.endAt ? new Date(r.endAt).toISOString() : oldBooking?.end || nowValue(),
-              service: r.service === "co_tai_xe" ? "driver" : "self",
-              addons: oldBooking?.addons || [],
-              voucher: oldBooking?.voucher || "",
-              base: Number(r.baseAmount || total),
-              addonTotal: Number(r.addonAmount || 0),
-              discount: Number(r.discountAmount || 0),
-              total,
-              deposit,
-              balance: Math.max(0, total - deposit),
-              createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : oldBooking?.createdAt || nowValue(),
-              expiresAt: r.expiresAt ? new Date(r.expiresAt).toISOString() : oldBooking?.expiresAt || nowValue(),
-              status: mappedStatus,
-              forfeitedDeposit: mappedStatus === "cancelled" ? deposit : oldBooking?.forfeitedDeposit,
-              reviewId: r.rating != null ? `RV-${bookingId}` : oldBooking?.reviewId,
-              fineReview:
-                mappedStatus === "completed"
-                  ? oldBooking?.fineReview || {
-                      state: "dang_theo_doi",
-                      note: "Đơn đã hoàn thành; chi nhánh đang theo dõi hậu kiểm phạt nguội.",
-                      staffCheckoutAt: nowValue(),
-                      startedAt: nowValue(),
-                    }
-                  : oldBooking?.fineReview,
+              ...prev,
+              vehicles: nextVehicles,
+              bookings: [...apiBookings, ...localOnly],
             };
           });
+        })
+        .catch(() => {});
+    };
 
-          const localOnly = prev.bookings.filter((b) => !apiBookings.some((a) => a.id === b.id));
-          return {
-            ...prev,
-            vehicles: nextVehicles,
-            bookings: [...apiBookings, ...localOnly],
-          };
-        });
-      })
-      .catch(() => {});
+    loadDetails();
+    const timer = setInterval(loadDetails, 15000);
+    window.addEventListener("focus", loadDetails);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", loadDetails);
+    };
   }, [authHeader, session?.personId]);
 
   const mine = db.bookings.filter((b) => b.personId === session?.personId);
@@ -186,6 +210,13 @@ export function History() {
                   {b.status === "completed" && b.fineReview?.state === "dang_theo_doi" && (
                     <Pill tone="orange">Hậu kiểm đang theo dõi</Pill>
                   )}
+                  {b.status === "completed" && b.fineReview?.state === "phat_hien_vi_pham" && (
+                    <Pill tone="orange">Phát hiện phạt nguội</Pill>
+                  )}
+                  {b.status === "completed" &&
+                    ["ket_thuc_theo_doi", "da_xu_ly"].includes(b.fineReview?.state || "") && (
+                      <Pill tone="green">Đã kết thúc hậu kiểm</Pill>
+                    )}
                   {b.status === "holding" && (
                     <ActionIcon
                       action="check"

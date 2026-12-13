@@ -24,8 +24,23 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
       phone = String(f.get("phone") || "").trim(),
       password = String(f.get("password") || "");
 
+    if (register) {
+      const name = String(f.get("name") || "").trim();
+      if (name.length < 2) {
+        setError("Vui lòng nhập họ và tên (tối thiểu 2 ký tự).");
+        return;
+      }
+    }
+    if (!phone) {
+      setError("Vui lòng nhập số điện thoại.");
+      return;
+    }
     if (!phoneValid(phone)) {
       setError("Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0.");
+      return;
+    }
+    if (!password) {
+      setError("Vui lòng nhập mật khẩu.");
       return;
     }
 
@@ -34,8 +49,12 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
       if (register) {
         const name = String(f.get("name") || "").trim(),
           confirm = String(f.get("confirm") || "");
-        if (name.length < 2 || password.length < 10 || password !== confirm) {
-          setError("Kiểm tra họ tên, mật khẩu tối thiểu 10 ký tự và xác nhận mật khẩu.");
+        if (password.length < 10) {
+          setError("Mật khẩu đăng ký phải có tối thiểu 10 ký tự.");
+          return;
+        }
+        if (password !== confirm) {
+          setError("Mật khẩu xác nhận không khớp.");
           return;
         }
         await tnDriveApi.register(name, phone, password);
@@ -56,8 +75,14 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
       const msg = String(err?.message || "");
       if (msg.includes("401")) {
         setError("Số điện thoại hoặc mật khẩu không đúng.");
+      } else if (msg.includes("403")) {
+        setError("Tài khoản đã bị khóa hoặc không có quyền truy cập.");
       } else {
-        setError(/failed to fetch|networkerror|load failed/i.test(msg) ? "Không thể kết nối hệ thống. Vui lòng thử lại." : msg || "Không thể đăng nhập. Vui lòng thử lại.");
+        setError(
+          /failed to fetch|networkerror|load failed/i.test(msg)
+            ? "Không thể kết nối máy chủ. Vui lòng kiểm tra Backend và thử lại."
+            : msg || "Không thể đăng nhập. Vui lòng thử lại."
+        );
       }
     } finally {
       setLoading(false);
@@ -87,8 +112,8 @@ export function AuthPage({ role, slug }: { role: Role; slug: string }) {
           <span className="eyebrow">{register ? "Khách hàng" : "Đăng nhập chung cho mọi vai trò"}</span>
           <h1>{register ? "Tạo tài khoản" : "Đăng nhập hệ thống"}</h1>
           <p>{register ? "Chỉ cần số điện thoại, mật khẩu tối thiểu 10 ký tự." : "Nhập thông tin tài khoản để tiếp tục."}</p>
-          {error && <Notice type="warning">{error}</Notice>}
-          <form onSubmit={submit} className="auth-form">
+          {error && <Notice type="error">{error}</Notice>}
+          <form onSubmit={submit} onChange={() => error && setError("")} className="auth-form" noValidate>
             {register && <Field name="name" label="Họ và tên" required />}
             <Field name="phone" type="tel" label="Số điện thoại" placeholder="0901234567" required />
             <div className="pass-input">

@@ -94,7 +94,11 @@ public class CustomerController {
             String kycReason,
             Object rating,
             String reviewComment,
-            String managerReply
+            String managerReply,
+            String fineReviewStatus,
+            String fineReviewNote,
+            Object fineReviewStartedAt,
+            Object fineReviewResolvedAt
     ) {}
 
     @GetMapping("/customer/bookings")
@@ -110,6 +114,8 @@ public class CustomerController {
                    d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
                    d.tien_thue_xe, d.tien_dich_vu, d.tien_giam_gia,
                    d.tong_tien, d.tien_coc, d.trang_thai, d.ngay_dat,
+                   d.trang_thai_ra_soat_phat_nguoi, d.ghi_chu_hau_kiem,
+                   d.ngay_bat_dau_ra_soat, d.ngay_ket_thuc_ra_soat,
                    x.dong_xe, x.bien_so,
                    k.trang_thai AS kyc_trang_thai, k.ly_do_tu_choi,
                    dg.so_sao, dg.noi_dung, dg.phan_hoi_quan_ly
@@ -141,7 +147,11 @@ public class CustomerController {
                 rs.getString("ly_do_tu_choi"),
                 rs.getObject("so_sao"),
                 rs.getString("noi_dung"),
-                rs.getString("phan_hoi_quan_ly")
+                rs.getString("phan_hoi_quan_ly"),
+                rs.getString("trang_thai_ra_soat_phat_nguoi"),
+                rs.getString("ghi_chu_hau_kiem"),
+                rs.getObject("ngay_bat_dau_ra_soat"),
+                rs.getObject("ngay_ket_thuc_ra_soat")
         ), auth.getName());
     }
 

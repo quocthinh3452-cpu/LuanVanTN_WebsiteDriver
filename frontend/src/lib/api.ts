@@ -221,4 +221,29 @@ export const tnDriveApi = {
       authHeader,
       body: JSON.stringify(payload),
     }),
+    // Chatbot (Khach vang lai & Khach da dang nhap)
+    publicChatConfig: () =>
+    apiFetch<{
+      enabled: boolean;
+      model: string;
+      geminiConfigured: boolean;
+      guestTopics: Array<{ question: string; answer: string }>;
+    }>("/api/public/chat/config", { cache: "no-store" }),
+
+  publicChat: (message: string) =>
+    apiFetch<{ reply: string; requireLogin: boolean; mode: string }>("/api/public/chat", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+
+  customerChat: (
+    authHeader: string,
+    message: string,
+    history: Array<{ role: "user" | "bot"; text: string }>
+  ) =>
+    apiFetch<{ reply: string; requireLogin: boolean; mode: string }>("/api/customer/chat", {
+      method: "POST",
+      authHeader,
+      body: JSON.stringify({ message, history }),
+    }),
 };

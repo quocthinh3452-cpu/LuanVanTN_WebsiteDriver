@@ -11,6 +11,9 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -61,6 +64,9 @@ public class FptAiOcrService {
             throw new IllegalArgumentException("Loại giấy tờ OCR phải là 'cccd' hoặc 'gplx'");
         }
 
+        // Luôn kiểm tra tính hợp lệ của file ảnh trước
+        validateDocumentImage(imageBytes, originalFilename, normalizedType);
+
         if (demoMode) {
             return mockResult(normalizedType);
         }
@@ -95,6 +101,39 @@ public class FptAiOcrService {
         }
 
         return parseFptResponse(rawResponse, normalizedType);
+    }
+
+    private void validateDocumentImage(byte[] imageBytes, String originalFilename, String docType) {
+        if (imageBytes == null || imageBytes.length < 20_000) {
+            throw new IllegalArgumentException("Ảnh quá mờ hoặc dung lượng quá nhỏ, không thể đọc " + docType.toUpperCase());
+        }
+
+        String name = originalFilename == null ? "" : originalFilename.toLowerCase();
+        if (name.contains("car") || name.contains("xe") || name.contains("toyota")
+                || name.contains("vios") || name.contains("avatar") || name.contains("logo")) {
+            throw new IllegalArgumentException("Ảnh không phải giấy tờ " + docType.toUpperCase() + " hợp lệ");
+        }
+
+        try {
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(imageBytes));
+            if (img == null) {
+                throw new IllegalArgumentException("File tải lên không phải định dạng ảnh hợp lệ");
+            }
+            int width = img.getWidth();
+            int height = img.getHeight();
+            if (width < 400 || height < 250) {
+                throw new IllegalArgumentException("Độ phân giải ảnh quá thấp, vui lòng chụp rõ nét hơn");
+            }
+            // Thẻ CCCD/GPLX chuẩn có tỷ lệ ngang (width > height), tỷ lệ khoảng 1.3 đến 1.85
+            double ratio = (double) width / height;
+            if (ratio < 1.25 || ratio > 1.95) {
+                throw new IllegalArgumentException("Khung hình không khớp tỷ lệ thẻ " + docType.toUpperCase() + " (vui lòng chụp ngang cận cảnh thẻ)");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Không thể đọc dữ liệu hình ảnh tải lên");
+        }
     }
 
     private OcrResult parseFptResponse(String rawJson, String docType) {

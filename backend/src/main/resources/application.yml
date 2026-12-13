@@ -26,7 +26,9 @@ fpt:
     dlr-url: https://api.fpt.ai/vision/dlr/vnm
     # Đổi thành true nếu muốn test giao diện nhiều lần mà không tốn lượt miễn phí FPT.AI
     demo-mode: true
-
+gemini:
+  api-key: ${GEMINI_API_KEY:}
+  base-url: https://generativelanguage.googleapis.com/v1beta
 management:
   endpoints:
     web:
