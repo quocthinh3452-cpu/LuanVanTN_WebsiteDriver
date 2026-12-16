@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { Plus, ChevronLeft, ChevronRight, ShieldAlert } from "lucide-react";
 import type { Booking } from "@/lib/types";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Button, Notice, DataTable, BookingBadge, Pill, ActionIcon, Modal } from "../shared/UI";
@@ -9,11 +10,15 @@ import { downloadText } from "../shared/helpers";
 import { dt, money, nowValue } from "@/lib/rules";
 import { tnDriveApi } from "@/lib/api";
 
+const ORDERS_PER_PAGE = 5;
+
 export function History() {
   const { db, session, authHeader, toast, mutate } = useStore(),
     router = useRouter();
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "cancelled">("all");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!authHeader || !session?.personId) return;
@@ -124,7 +129,37 @@ export function History() {
     };
   }, [authHeader, session?.personId]);
 
-  const mine = db.bookings.filter((b) => b.personId === session?.personId);
+  const mine = useMemo(
+    () => db.bookings.filter((b) => b.personId === session?.personId),
+    [db.bookings, session?.personId]
+  );
+
+  const kyc = session?.personId ? db.kycs.find((k) => k.personId === session.personId) : undefined;
+  const needsKycSubmit = !kyc || (kyc.status !== "approved" && kyc.status !== "pending");
+  const hasDepositedAwaitingKyc = needsKycSubmit && mine.some((b) => b.status === "deposited");
+
+
+  const filteredMine = useMemo(() => {
+    if (statusFilter === "active") {
+      return mine.filter((b) => ["holding", "deposited", "kyc-approved", "rented"].includes(b.status));
+    }
+    if (statusFilter === "completed") {
+      return mine.filter((b) => b.status === "completed");
+    }
+    if (statusFilter === "cancelled") {
+      return mine.filter((b) => b.status === "cancelled");
+    }
+    return mine;
+  }, [mine, statusFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMine.length / ORDERS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pagedMine = filteredMine.slice((safePage - 1) * ORDERS_PER_PAGE, safePage * ORDERS_PER_PAGE);
+
   const cancelBooking = mine.find((b) => b.id === cancelId);
   const canCancel = (b: Booking) => ["deposited", "kyc-approved"].includes(b.status);
 
@@ -169,30 +204,96 @@ export function History() {
       <Heading
         eyebrow="TÀI KHOẢN"
         title="Đơn thuê của tôi"
-        desc="Theo dõi tiền cọc, số còn lại và các trạng thái của từng chuyến đi."
+        desc={`Theo dõi tiền cọc, số còn lại và các trạng thái của từng chuyến đi (${ORDERS_PER_PAGE} đơn/trang).`}
         actions={
-          <Link className="btn" href="/customer/tim-xe">
-            Đặt xe mới
-          </Link>
+          session ? (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link className="btn btn-secondary" href="/customer/ho-so-kyc">
+                Hồ sơ KYC
+              </Link>
+              <Link className="btn" href="/customer/tim-xe">
+                <Plus size={17} /> Đặt xe mới
+              </Link>
+            </div>
+          ) : (
+            <Link className="btn" href="/customer/dang-nhap">
+              Đăng nhập
+            </Link>
+          )
         }
       />
+
+      {session && hasDepositedAwaitingKyc && (
+        <Notice type="warning">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>
+              <ShieldAlert size={16} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+              <b>Bạn có đơn đã đặt cọc nhưng chưa hoàn tất xác thực KYC!</b> Vui lòng tải lên CCCD &amp; GPLX để
+              chi nhánh phê duyệt trước giờ nhận xe.
+            </span>
+            <Link className="btn" href="/customer/ho-so-kyc">
+              Xác thực KYC ngay
+            </Link>
+          </div>
+        </Notice>
+      )}
+
       {!session ? (
         <Panel>
           <Notice type="warning">Đăng nhập để xem lịch sử đơn.</Notice>
-          <Link className="btn" href="/customer/dang-nhap">
-            Đăng nhập
-          </Link>
         </Panel>
       ) : (
         <>
-          <Panel title={`Lịch sử đơn thuê (${mine.length})`}>
+          <Panel
+            title={`Lịch sử đơn thuê (${filteredMine.length}${
+              statusFilter !== "all" ? ` / ${mine.length}` : ""
+            })`}
+          >
+            <div className="choice-row" style={{ marginBottom: 14 }}>
+              {[
+                { key: "all", label: `Tất cả (${mine.length})` },
+                {
+                  key: "active",
+                  label: `Đang xử lý / thuê (${
+                    mine.filter((b) => ["holding", "deposited", "kyc-approved", "rented"].includes(b.status)).length
+                  })`,
+                },
+                {
+                  key: "completed",
+                  label: `Hoàn thành (${mine.filter((b) => b.status === "completed").length})`,
+                },
+                {
+                  key: "cancelled",
+                  label: `Đã hủy (${mine.filter((b) => b.status === "cancelled").length})`,
+                },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`choice ${statusFilter === tab.key ? "active" : ""}`}
+                  onClick={() => setStatusFilter(tab.key as typeof statusFilter)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
             <Notice type="warning">
               Khách chỉ được hủy đơn khi đã đặt cọc nhưng chưa nhận xe. Khi xác nhận hủy, hệ thống ghi nhận{" "}
               <b>mất 100% tiền cọc</b> theo hợp đồng.
             </Notice>
+
             <DataTable
               headers={["Mã đơn / xe", "Lịch nhận – trả", "Tổng tiền", "Đã cọc 30%", "Còn lại 70%", "Trạng thái", "Thao tác"]}
-              rows={mine.map((b) => [
+              rows={pagedMine.map((b) => [
                 <div key={b.id}>
                   <b>#{b.id}</b>
                   <div>{db.vehicles.find((v) => v.id === b.vehicleId)?.name}</div>
@@ -207,6 +308,9 @@ export function History() {
                 money(b.status === "cancelled" ? 0 : b.balance),
                 <BookingBadge key={b.id} booking={b} />,
                 <div className="row-actions" key={b.id}>
+                  {b.status === "deposited" && needsKycSubmit && (
+                    <Button onClick={() => router.push("/customer/ho-so-kyc")}>Xác thực KYC</Button>
+                  )}
                   {b.status === "completed" && b.fineReview?.state === "dang_theo_doi" && (
                     <Pill tone="orange">Hậu kiểm đang theo dõi</Pill>
                   )}
@@ -249,7 +353,52 @@ export function History() {
                 </div>,
               ])}
             />
+
+            {filteredMine.length > ORDERS_PER_PAGE && (
+              <div className="tnd-pagination" role="navigation" aria-label="Phân trang đơn thuê">
+                <span className="tnd-page-info">
+                  Hiển thị{" "}
+                  <b>
+                    {(safePage - 1) * ORDERS_PER_PAGE + 1}–
+                    {Math.min(safePage * ORDERS_PER_PAGE, filteredMine.length)}
+                  </b>{" "}
+                  trên tổng <b>{filteredMine.length}</b> đơn thuê
+                </span>
+                <div className="tnd-page-controls">
+                  <button
+                    type="button"
+                    className="tnd-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage(safePage - 1)}
+                  >
+                    <ChevronLeft size={16} /> Trước
+                  </button>
+                  {Array.from({ length: totalPages }).map((_, idx) => {
+                    const p = idx + 1;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`tnd-page-num ${p === safePage ? "active" : ""}`}
+                        onClick={() => setPage(p)}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="tnd-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage(safePage + 1)}
+                  >
+                    Sau <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            )}
           </Panel>
+
           {cancelBooking && (
             <Modal title="Xác nhận hủy đơn thuê" onClose={() => setCancelId(null)}>
               <div className="modal-body">

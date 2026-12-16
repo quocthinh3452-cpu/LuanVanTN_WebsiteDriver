@@ -9,7 +9,7 @@ spring:
     proxy-target-class: false
 
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/tn_drive_gon_v3?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Ho_Chi_Minh}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/tn_drive_gon_v3?useUnicode=true&characterEncoding=utf8&connectionTimeZone=%2B07:00&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
 

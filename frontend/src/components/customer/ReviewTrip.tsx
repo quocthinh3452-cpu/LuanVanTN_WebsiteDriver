@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useState, useEffect, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Star } from "lucide-react";
+import { Star, ArrowLeft, Send } from "lucide-react";
 import type { Booking, Review } from "@/lib/types";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Notice, Textarea, Upload, FormActions, Empty } from "../shared/UI";
@@ -38,7 +39,7 @@ export function ReviewTrip() {
         };
         mutate((prev) => {
           const me = prev.people.find((p) => p.id === session.personId);
-          let nextVehicles = [...prev.vehicles];
+          const nextVehicles = [...prev.vehicles];
           const fallbackCar = nextVehicles[0];
           const apiBookings: Booking[] = rows.map((r: any) => {
             const id = String(r.id);
@@ -93,8 +94,8 @@ export function ReviewTrip() {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFormError("");
-    if (!b) {
-      setFormError("Đơn không đủ điều kiện đánh giá.");
+    if (!b || submitting) {
+      if (!b) setFormError("Đơn không đủ điều kiện đánh giá.");
       return;
     }
     const f = new FormData(e.currentTarget),
@@ -148,6 +149,22 @@ export function ReviewTrip() {
         eyebrow="CHẤT LƯỢNG DỊCH VỤ"
         title="Đánh giá & phản hồi chuyến đi"
         desc="Chỉ những đơn đã hoàn thành và chưa có đánh giá mới được gửi phản hồi."
+        actions={
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <Link className="btn btn-secondary" href="/customer/don-thue">
+              <ArrowLeft size={16} /> Đơn thuê của tôi
+            </Link>
+            {b ? (
+              <button type="submit" form="review-trip-form" className="btn" disabled={submitting}>
+                <Send size={16} /> {submitting ? "Đang gửi..." : "Gửi đánh giá"}
+              </button>
+            ) : (
+              <Link className="btn" href="/customer/tim-xe">
+                Đặt xe mới
+              </Link>
+            )}
+          </div>
+        }
       />
       <div className="content-grid">
         <Panel title="Gửi đánh giá">
@@ -159,7 +176,12 @@ export function ReviewTrip() {
           ) : (
             <>
               {formError && <Notice type="error">{formError}</Notice>}
-              <form onSubmit={submit} onChange={() => formError && setFormError("")} noValidate>
+              <form
+                id="review-trip-form"
+                onSubmit={submit}
+                onChange={() => formError && setFormError("")}
+                noValidate
+              >
                 <label className="field">
                   <span>Chuyến đi</span>
                   <select value={b.id} onChange={(e) => setBookingId(e.target.value)}>

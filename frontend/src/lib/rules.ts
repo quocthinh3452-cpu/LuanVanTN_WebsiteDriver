@@ -7,7 +7,6 @@ export const overlaps=(s1:string,e1:string,s2:string,e2:string)=>new Date(s1).ge
 export const nowValue=()=>new Date().toISOString();
 export const makeId=(prefix:string)=>prefix+"-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,5).toUpperCase();
 export const phoneValid=(s:string)=>/^0\d{9}$/.test(s);
-export const emailValid=(s:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 export const requirePositive=(v:number)=>Number.isFinite(v)&&v>0;
 export const isImage=(f:File|undefined)=>!!f&&["image/jpeg","image/png"].includes(f.type)&&f.size<=5*1024*1024;
 export const getPhoto=(form:FormData,key:string)=>{const value=form.get(key);return value instanceof File&&value.name?value:undefined;};

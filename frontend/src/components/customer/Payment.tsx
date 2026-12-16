@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import { CreditCard, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, ArrowLeft } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Button, Notice, BookingBadge, Empty } from "../shared/UI";
 import { queryParam } from "../shared/helpers";
 import { money } from "@/lib/rules";
 import { tnDriveApi } from "@/lib/api";
+import { MockPaymentQR } from "./MockPaymentQR";
 
 export function Payment() {
   const { db, session, authHeader, mutate, toast } = useStore(),
@@ -28,6 +29,11 @@ export function Payment() {
     db.bookings.find((b) => b.personId === session?.personId && b.status === "holding");
   const seconds = booking ? Math.max(0, Math.floor((new Date(booking.expiresAt).getTime() - time) / 1000)) : 0;
   const okay = !!booking && booking.status === "holding" && seconds > 0;
+
+  const ownerId = booking?.personId || session?.personId;
+  const kyc = ownerId ? db.kycs.find((k) => k.personId === ownerId) : undefined;
+  const needsKycSubmit = !kyc || (kyc.status !== "approved" && kyc.status !== "pending");
+
 
   async function pay() {
     if (!booking || !okay) {
@@ -51,8 +57,17 @@ export function Payment() {
         bookings: d.bookings.map((b) => (b.id === booking.id ? { ...b, status: "deposited" as const } : b)),
         vouchers: d.vouchers.map((v) => (v.code === booking.voucher ? { ...v, used: v.used + 1 } : v)),
       }));
-      toast("Đã ghi nhận giao dịch thử nghiệm. Tiếp theo: chờ thẩm định hồ sơ.");
-      router.push("/customer/don-thue");
+
+      if (needsKycSubmit) {
+        toast("Đặt cọc giữ xe thành công! Vui lòng hoàn tất xác thực KYC để chi nhánh duyệt đơn.");
+        router.push("/customer/ho-so-kyc");
+      } else if (kyc.status === "pending") {
+        toast("Đặt cọc thành công! Hồ sơ KYC của bạn đang chờ chi nhánh thẩm định.");
+        router.push("/customer/don-thue");
+      } else {
+        toast("Đã xác nhận giao dịch thanh toán cọc thành công!");
+        router.push("/customer/don-thue");
+      }
     } catch (err: any) {
       toast(err?.message || "Thanh toán cọc thất bại.", "bad");
     } finally {
@@ -66,13 +81,34 @@ export function Payment() {
         eyebrow="BƯỚC 2 / 2"
         title="Thanh toán tiền cọc"
         desc="Kiểm tra số tiền cọc và chọn phương thức thanh toán."
+        actions={
+          booking ? (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link className="btn btn-secondary" href="/customer/don-thue">
+                <ArrowLeft size={16} /> Đơn thuê của tôi
+              </Link>
+              <Button disabled={!okay || paying} onClick={pay}>
+                <CheckCircle2 size={18} /> {paying ? "Đang xử lý..." : "Xác nhận giao dịch thành công"}
+              </Button>
+            </div>
+          ) : (
+            <Link className="btn" href="/customer/tim-xe">
+              Tìm xe
+            </Link>
+          )
+        }
       />
+
+      {booking && needsKycSubmit && (
+        <Notice type="warning">
+          <b>Lưu ý xác thực KYC:</b> Tài khoản của bạn chưa hoàn tất CCCD &amp; GPLX. Sau khi xác nhận đặt cọc giữ
+          xe, hệ thống sẽ tự động chuyển bạn sang trang <b>Xác thực KYC</b> để bổ sung giấy tờ.
+        </Notice>
+      )}
+
       {!booking ? (
         <Panel>
           <Empty title="Chưa có đơn đang giữ chỗ" />
-          <Link className="btn" href="/customer/tim-xe">
-            Tìm xe
-          </Link>
         </Panel>
       ) : (
         <div className="content-grid">
@@ -93,9 +129,7 @@ export function Payment() {
               ))}
             </div>
             <div className="payment-method-summary">
-              <CreditCard size={52} />
-              <b>{method} · Giao dịch cọc 30%</b>
-              <p>Chế độ kiểm thử thanh toán: không chuyển tiền qua cổng thanh toán.</p>
+              <MockPaymentQR method={method} bookingId={booking.id} amount={booking.deposit} />
             </div>
             <Notice type="warning">
               Thời hạn giữ chỗ còn{" "}
@@ -108,7 +142,7 @@ export function Payment() {
               . Hết hạn sẽ giải phóng xe.
             </Notice>
             <Button disabled={!okay || paying} onClick={pay}>
-              <CheckCircle2 size={18} /> {paying ? "Đang xử lý..." : "Ghi nhận giao dịch thử nghiệm"}
+              <CheckCircle2 size={18} /> {paying ? "Đang xử lý..." : "Xác nhận giao dịch thành công"}
             </Button>
           </Panel>
           <Panel title="Chi tiết giao dịch">
@@ -138,4 +172,4 @@ export function Payment() {
       )}
     </div>
   );
-}
+} 

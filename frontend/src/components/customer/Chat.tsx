@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { ArrowRight, Send, MessageCircle, LogIn, Sparkles } from "lucide-react";
+import { ArrowRight, Send, MessageCircle, LogIn, Sparkles, RotateCcw } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Pill, Notice } from "../shared/UI";
 import { tnDriveApi } from "@/lib/api";
@@ -24,6 +24,13 @@ export function Chat() {
   const isLoggedIn = Boolean(session && authHeader);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const welcomeMessage = (loggedIn: boolean): ChatMessage => ({
+    who: "bot",
+    message: loggedIn
+      ? "Xin chào! Mình là trợ lý AI Gemini của TN DRIVE. Mình có thể tư vấn chuyên sâu dòng xe, kiểm tra trạng thái KYC, đơn thuê và ưu đãi phù hợp cho tài khoản của bạn."
+      : "Xin chào! Bạn đang ở chế độ Khách vãng lai. Mình có thể hỗ trợ các câu hỏi cơ bản về bảng giá xe, chi nhánh và thủ tục. Đăng nhập để mở khóa tư vấn chuyên sâu cùng Gemini AI.",
+  });
+
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [guestTopics, setGuestTopics] = useState<string[]>([
@@ -32,14 +39,7 @@ export function Chat() {
     "Đặt cọc bao nhiêu phần trăm khi thuê xe?",
     "Cần chuẩn bị giấy tờ gì để thuê xe?",
   ]);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      who: "bot",
-      message: isLoggedIn
-        ? "Xin chào! Mình là trợ lý AI Gemini của TN DRIVE. Mình có thể tư vấn chuyên sâu dòng xe, kiểm tra trạng thái KYC, đơn thuê và ưu đãi phù hợp cho tài khoản của bạn."
-        : "Xin chào! Bạn đang ở chế độ Khách vãng lai. Mình có thể hỗ trợ các câu hỏi cơ bản về bảng giá xe, chi nhánh và thủ tục. Đăng nhập để mở khóa tư vấn chuyên sâu cùng Gemini AI.",
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isLoggedIn)]);
 
   useEffect(() => {
     tnDriveApi
@@ -108,6 +108,27 @@ export function Chat() {
             ? "Chế độ thành viên: Trợ lý Gemini kết nối dữ liệu hồ sơ, đơn thuê và đội xe theo thời gian thực."
             : "Chế độ khách vãng lai: Hỗ trợ hỏi đáp cơ bản từ dữ liệu hệ thống. Đăng nhập để tư vấn chuyên sâu."
         }
+        actions={
+          isLoggedIn ? (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link className="btn btn-secondary" href="/customer/don-thue">
+                Đơn thuê của tôi
+              </Link>
+              <Link className="btn" href="/customer/tim-xe">
+                Tìm xe ngay
+              </Link>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link className="btn btn-secondary" href="/customer/tim-xe">
+                Tìm xe ngay
+              </Link>
+              <Link className="btn" href="/customer/dang-nhap">
+                <LogIn size={16} /> Đăng nhập
+              </Link>
+            </div>
+          )
+        }
       />
       <div className="content-grid">
         <Panel className="chat-panel">
@@ -121,6 +142,17 @@ export function Chat() {
             ) : (
               <Pill tone="orange">Khách vãng lai · Cơ bản</Pill>
             )}
+            <button
+              type="button"
+              className="action-icon"
+              title="Làm mới cuộc trò chuyện"
+              aria-label="Làm mới cuộc trò chuyện"
+              disabled={sending}
+              style={{ marginLeft: "auto" }}
+              onClick={() => setMessages([welcomeMessage(isLoggedIn)])}
+            >
+              <RotateCcw size={16} />
+            </button>
           </div>
           <div className="chat-messages">
             {messages.map((m, i) => (

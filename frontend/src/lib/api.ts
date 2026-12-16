@@ -28,7 +28,6 @@ export async function apiFetch<T>(
 export interface ApiUserMe {
   id: number;
   name: string;
-  email?: string;
   phone: string;
   role: "khach_hang" | "nhan_vien" | "quan_ly" | "quan_tri";
   branchId: number | null;
@@ -115,6 +114,20 @@ export const tnDriveApi = {
       body: formData,
     });
   },
+
+    myKyc: (authHeader: string) =>
+    apiFetch<{
+      exists: boolean;
+      soCccd?: string;
+      soGplx?: string;
+      ngayHetHanGplx?: string;
+      hangGplx?: string;
+      anhCccdTruocUrl?: string;
+      anhCccdSauUrl?: string;
+      anhGplxUrl?: string;
+      status?: "cho_duyet" | "da_duyet" | "tu_choi";
+      reason?: string;
+    }>("/api/customer/kyc", { authHeader, cache: "no-store" }),
 
   submitKyc: (
     authHeader: string,

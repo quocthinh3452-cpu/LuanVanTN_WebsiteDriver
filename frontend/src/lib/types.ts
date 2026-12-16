@@ -6,7 +6,7 @@ export type View = "home" | "auth" | "search" | "profile" | "chat" | "booking" |
 export type Screen = { slug:string; title:string; view:View; required:boolean; subtitle:string };
 export type Branch = { id:string; name:string; address:string; phone:string; mapsUrl:string; managerId:string; hours:string; active:boolean };
 export type Vehicle = { id:string; plate:string; brand:string; name:string; category:string; seats:number; pricePerDay:number; pricePerHour?:number; branchId:string; status:VehicleStatus; km:number; fuel:number; image:string };
-export type Person = { id:string; name:string; phone:string; email:string; password:string; hasInitialPassword?:boolean; role:Role; branchId:string; active:boolean; licenseClass?:string; createdAt:string };
+export type Person = { id:string; name:string; phone:string; password:string; hasInitialPassword?:boolean; role:Role; branchId:string; active:boolean; licenseClass?:string; createdAt:string };
 export type Kyc = { id:string; personId:string; phone:string; ccidMasked:string; licenseMasked:string; licenseClass:string; expiresAt:string; ccidPhoto:string; licensePhoto:string; status:KycStatus; reason?:string };
 // Gia tri dong bo voi don_thue.trang_thai_ra_soat_phat_nguoi (MySQL).
 export type FineReviewStatus = "chua_ra_soat" | "dang_theo_doi" | "phat_hien_vi_pham" | "da_xu_ly" | "ket_thuc_theo_doi";

@@ -74,8 +74,8 @@ const C = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<Database | null>(null);
-  const [publicVehicles,setPublicVehicles]=useState<Database["vehicles"]|null>(null);
-  const [catalogError,setCatalogError]=useState("");
+  const [publicVehicles, setPublicVehicles] = useState<Database["vehicles"] | null>(null);
+  const [catalogError, setCatalogError] = useState("");
   const [session, setS] = useState<Session | null>(null);
   const [authHeader, setAuthHeader] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; kind: "good" | "bad" } | null>(null);
@@ -84,16 +84,65 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       const old = localStorage.getItem(KEY);
       setDb(old ? expireHolds(migrateDemoDatabase(JSON.parse(old) as Database)) : seed());
-      const s = localStorage.getItem(SESSION);
-      if (s) setS(JSON.parse(s) as Session);
-      const a = sessionStorage.getItem(AUTH_KEY);
-      localStorage.removeItem(AUTH_KEY);
-      if (a) setAuthHeader(a);
+
+      const storedAuth = localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY);
+      sessionStorage.removeItem(AUTH_KEY);
+      const storedSession = localStorage.getItem(SESSION);
+
+      if (storedAuth) {
+        localStorage.setItem(AUTH_KEY, storedAuth);
+        setAuthHeader(storedAuth);
+        if (storedSession) {
+          setS(JSON.parse(storedSession) as Session);
+        }
+        // Xác thực lại danh tính thật từ Backend để đảm bảo session luôn khớp 100% với authHeader
+        tnDriveApi
+          .me(storedAuth)
+          .then((me) => {
+            const mappedRole = ROLE_MAP[me.role] || "customer";
+            const branchId = me.branchId ? `b${me.branchId}` : "b1";
+            const personId = `u${me.id}`;
+            setDb((prev) => {
+              if (!prev) return prev;
+              const exists = prev.people.some((p) => p.id === personId);
+              const nextPeople = exists
+                ? prev.people.map((p) =>
+                    p.id === personId ? { ...p, name: me.name, phone: me.phone, role: mappedRole, branchId, active: true } : p
+                  )
+                : [
+                    {
+                      id: personId,
+                      name: me.name,
+                      phone: me.phone,
+                      password: "",
+                      role: mappedRole,
+                      branchId,
+                      active: true,
+                      createdAt: nowValue(),
+                    },
+                    ...prev.people.filter((p) => p.phone !== me.phone),
+                  ];
+              return { ...prev, people: nextPeople };
+            });
+            const verifiedSession: Session = { personId, role: mappedRole, branchId };
+            setS(verifiedSession);
+            localStorage.setItem(SESSION, JSON.stringify(verifiedSession));
+          })
+          .catch(() => {
+            localStorage.removeItem(SESSION);
+            localStorage.removeItem(AUTH_KEY);
+            setS(null);
+            setAuthHeader(null);
+          });
+      } else {
+        localStorage.removeItem(SESSION);
+        setS(null);
+        setAuthHeader(null);
+      }
     } catch {
       setDb(seed());
     }
 
-    // Tai danh sach chi nhanh that tu Backend MySQL
     tnDriveApi
       .branches()
       .then((apiBranches) => {
@@ -117,26 +166,77 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return { ...prev, branches: mapped };
         });
       })
-      .catch(() => {
-        // Giu nguyen du lieu fallback neu Backend tam tat
-      });
+      .catch(() => {});
   }, []);
 
-  useEffect(()=>{
-    let live=true;
-    const refresh=()=>apiFetch<Database["vehicles"]>("/api/public/vehicles",{cache:"no-store"}).then(rows=>{
-      if(!live)return;const vehicles=rows.map(v=>({...v,image:v.image||""}));setPublicVehicles(vehicles);setCatalogError("");
-      setDb(prev=>prev?{...prev,vehicles:[...vehicles,...prev.vehicles.filter(v=>!vehicles.some(x=>x.id===v.id))]}:prev);
-    }).catch(()=>{if(live){setCatalogError("Không tải được danh sách xe. Vui lòng thử lại.");setPublicVehicles(null);}});
-    void refresh();const timer=setInterval(refresh,30000);window.addEventListener("focus",refresh);return()=>{live=false;clearInterval(timer);window.removeEventListener("focus",refresh);};
-  },[]);
-  useEffect(()=>{
-    let live=true;
-    const refresh=()=>apiFetch<Pick<Database,"settings"|"banner"|"vouchers"|"ai">>("/api/public/operations").then(data=>{
-      if(live)setDb(prev=>prev?{...prev,settings:data.settings,banner:data.banner,vouchers:data.vouchers,ai:{...prev.ai,...data.ai}}:prev);
-    }).catch(()=>{});
-    void refresh();const timer=setInterval(refresh,30000);return()=>{live=false;clearInterval(timer);};
-  },[]);
+  // Đồng bộ tự động nếu người dùng đăng nhập/đăng xuất ở tab khác
+  useEffect(() => {
+    function onStorage(e: StorageEvent) {
+      if (e.key === SESSION || e.key === AUTH_KEY) {
+        const nextSessionRaw = localStorage.getItem(SESSION);
+        const nextAuth = localStorage.getItem(AUTH_KEY);
+        if (nextSessionRaw && nextAuth) {
+          setS(JSON.parse(nextSessionRaw) as Session);
+          setAuthHeader(nextAuth);
+        } else {
+          setS(null);
+          setAuthHeader(null);
+        }
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      apiFetch<Database["vehicles"]>("/api/public/vehicles", { cache: "no-store" })
+        .then((rows) => {
+          if (!live) return;
+          const vehicles = rows.map((v) => ({ ...v, image: v.image || "" }));
+          setPublicVehicles(vehicles);
+          setCatalogError("");
+          setDb((prev) =>
+            prev
+              ? { ...prev, vehicles: [...vehicles, ...prev.vehicles.filter((v) => !vehicles.some((x) => x.id === v.id))] }
+              : prev
+          );
+        })
+        .catch(() => {
+          if (live) {
+            setCatalogError("Không tải được danh sách xe. Vui lòng thử lại.");
+            setPublicVehicles(null);
+          }
+        });
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      apiFetch<Pick<Database, "settings" | "banner" | "vouchers" | "ai">>("/api/public/operations")
+        .then((data) => {
+          if (live)
+            setDb((prev) =>
+              prev ? { ...prev, settings: data.settings, banner: data.banner, vouchers: data.vouchers, ai: { ...prev.ai, ...data.ai } } : prev
+            );
+        })
+        .catch(() => {});
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!db) return;
@@ -158,8 +258,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(SESSION, JSON.stringify(next));
       if (auth !== undefined) {
         setAuthHeader(auth);
-        if (auth) sessionStorage.setItem(AUTH_KEY, auth);
-        else sessionStorage.removeItem(AUTH_KEY);
+        if (auth) localStorage.setItem(AUTH_KEY, auth);
+        else localStorage.removeItem(AUTH_KEY);
       }
     } else {
       localStorage.removeItem(SESSION);
@@ -172,17 +272,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   function loginFromApi(user: ApiUserMe, password: string, auth: string): Role {
     const mappedRole = ROLE_MAP[user.role] || "customer";
     const branchId = user.branchId ? `b${user.branchId}` : "b1";
-    let resolvedPersonId = `u${user.id}`;
+    const resolvedPersonId = `u${user.id}`;
 
     mutate((prev) => {
-      const existing = prev.people.find((p) => p.phone === user.phone);
+      const existing = prev.people.find((p) => p.id === resolvedPersonId || p.phone === user.phone);
       if (existing) {
-        resolvedPersonId = existing.id;
         return {
           ...prev,
           people: prev.people.map((p) =>
             p.id === existing.id
-              ? { ...p, name: user.name, email: user.email || p.email, role: mappedRole, branchId, active: true, password: "" }
+              ? { ...p, id: resolvedPersonId, name: user.name, phone: user.phone, role: mappedRole, branchId, active: true, password: "" }
               : p
           ),
         };
@@ -191,8 +290,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         id: resolvedPersonId,
         name: user.name,
         phone: user.phone,
-        email: user.email || "",
-        password:"",
+        password: "",
         role: mappedRole,
         branchId,
         active: true,
@@ -221,7 +319,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (kind === "good" && typeof window !== "undefined") window.dispatchEvent(new Event("tndrive:form-success"));
     setTimeout(() => setMessage(null), 4200);
   }
-  
+
   if (!db)
     return (
       <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", fontFamily: "Arial", color: "#1765d8" }}>

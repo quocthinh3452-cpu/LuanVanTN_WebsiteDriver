@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { UserRound } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { UserRound, UploadCloud } from "lucide-react";
 import type { Kyc } from "@/lib/types";
 import { useStore } from "../shared/Store";
-import { Heading, Panel, Notice, Pill, Field, Select, Upload, FormActions, FormPopup } from "../shared/UI";
+import { Heading, Panel, Notice, Pill, Field, Select, Upload, FormActions, Modal } from "../shared/UI";
 import { getPhoto, isImage, makeId, kycStatus } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
@@ -12,14 +12,55 @@ import { tnDriveApi } from "@/lib/api";
 export function KycProfile() {
   const { db, session, authHeader, mutate, toast } = useStore();
   const [submitting, setSubmitting] = useState(false);
+  const [openForm, setOpenForm] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
-  // Dùng ref cập nhật trực tiếp thông báo OCR trong popup, không gọi setState để tránh làm FormPopup tự đóng
   const ocrBannerRef = useRef<HTMLDivElement>(null);
   const scanningRef = useRef(false);
 
   const person = db.people.find((p) => p.id === session?.personId && p.role === "customer");
   const kyc = db.kycs.find((x) => x.personId === person?.id);
+
+  // Đồng bộ trạng thái KYC thật từ Backend MySQL
+  useEffect(() => {
+    if (!authHeader || !person?.id) return;
+    let live = true;
+    tnDriveApi
+      .myKyc(authHeader)
+      .then((res) => {
+        if (!live) return;
+        if (!res.exists) {
+          mutate((d) => ({ ...d, kycs: d.kycs.filter((x) => x.personId !== person.id) }));
+          return;
+        }
+        const statusMap: Record<string, Kyc["status"]> = {
+          cho_duyet: "pending",
+          da_duyet: "approved",
+          tu_choi: "rejected",
+        };
+        const mappedStatus = statusMap[res.status || "cho_duyet"] || "pending";
+        const cccd = String(res.soCccd || "");
+        const gplx = String(res.soGplx || "");
+        const synced: Kyc = {
+          id: `KYC-${person.id}`,
+          personId: person.id,
+          phone: person.phone,
+          ccidMasked: cccd ? "********" + cccd.slice(-4) : "Đã nộp",
+          licenseMasked: gplx ? "******" + gplx.slice(-4) : "Đã nộp",
+          licenseClass: res.hangGplx || "B",
+          expiresAt: res.ngayHetHanGplx || "",
+          ccidPhoto: res.anhCccdTruocUrl || "",
+          licensePhoto: res.anhGplxUrl || "",
+          status: mappedStatus,
+          reason: res.reason || "",
+        };
+        mutate((d) => ({ ...d, kycs: [...d.kycs.filter((x) => x.personId !== person.id), synced] }));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [authHeader, person?.id]);
 
   if (!person)
     return (
@@ -192,6 +233,7 @@ export function KycProfile() {
       toast("Đã gửi hồ sơ KYC, chờ nhân viên thẩm định.");
       showOcrBanner("", "info");
       form.reset();
+      setOpenForm(false);
     } catch (err: any) {
       toast(err?.message || "Gửi hồ sơ KYC thất bại.", "bad");
     } finally {
@@ -205,9 +247,20 @@ export function KycProfile() {
         eyebrow="TÀI KHOẢN KHÁCH HÀNG"
         title="Thông tin cá nhân & KYC"
         desc="Hoàn tất thông tin và giấy tờ để nhân viên xác minh hồ sơ."
+        actions={
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <Link className="btn btn-secondary" href="/customer/don-thue">
+              Đơn thuê của tôi
+            </Link>
+            <button type="button" className="btn" onClick={() => setOpenForm(true)}>
+              <UploadCloud size={17} /> {kyc ? "Cập nhật hồ sơ KYC" : "Tải hồ sơ KYC"}
+            </button>
+          </div>
+        }
       />
+
       <div className="content-grid">
-        <Panel title="Gửi hồ sơ xác minh">
+        <Panel title="Trạng thái hồ sơ xác minh">
           <div className="status-row">
             <span>Trạng thái hồ sơ:</span>
             <Pill tone={kyc?.status === "approved" ? "green" : kyc?.status === "rejected" ? "red" : "orange"}>
@@ -215,11 +268,73 @@ export function KycProfile() {
             </Pill>
           </div>
           {kyc?.reason && <Notice type="warning">Lý do từ chối: {kyc.reason}</Notice>}
-          <FormPopup
-            title="Gửi hồ sơ xác minh KYC"
-            trigger={kyc ? "Cập nhật hồ sơ KYC" : "Tải hồ sơ KYC"}
-            description="Chọn ảnh CCCD mặt trước và ảnh GPLX để tự động điền thông tin, chọn đủ 3 ảnh rồi bấm Gửi thẩm định KYC."
-          >
+          {kyc ? (
+            <div className="spec-grid">
+              <div>
+                <span>Số CCCD</span>
+                <b>{kyc.ccidMasked}</b>
+              </div>
+              <div>
+                <span>Số GPLX</span>
+                <b>{kyc.licenseMasked}</b>
+              </div>
+              <div>
+                <span>Hạng GPLX</span>
+                <b>Hạng {kyc.licenseClass}</b>
+              </div>
+              <div>
+                <span>Hạn GPLX</span>
+                <b>{kyc.expiresAt || "—"}</b>
+              </div>
+            </div>
+          ) : (
+            <Notice type="warning">
+              Bạn chưa nộp hồ sơ KYC. Bấm nút <b>Tải hồ sơ KYC</b> ở góc trên để tải ảnh CCCD và GPLX.
+            </Notice>
+          )}
+        </Panel>
+
+        <div>
+          <Panel title="Thông tin tài khoản">
+            <div className="account-info">
+              <div className="big-avatar">
+                <UserRound size={35} />
+              </div>
+              <h3>{person.name}</h3>
+              <p>{person.phone}</p>
+            </div>
+            {kyc && (
+              <div className="spec-grid slim">
+                <div>
+                  <span>CCCD</span>
+                  <b>{kyc.ccidMasked}</b>
+                </div>
+                <div>
+                  <span>GPLX</span>
+                  <b>{kyc.licenseMasked}</b>
+                </div>
+              </div>
+            )}
+          </Panel>
+          <Notice>Khách hàng chỉ được nhận xe sau khi nhân viên chi nhánh duyệt hồ sơ KYC.</Notice>
+        </div>
+      </div>
+
+      {openForm && (
+        <Modal
+          title={kyc ? "Cập nhật hồ sơ xác minh KYC" : "Gửi hồ sơ xác minh KYC"}
+          onClose={() => {
+            if (!submitting) {
+              showOcrBanner("", "info");
+              setOpenForm(false);
+            }
+          }}
+        >
+          <div className="modal-content">
+            <Notice>
+              Chọn ảnh CCCD mặt trước và ảnh GPLX để tự động điền thông tin, chọn đủ 3 ảnh rồi bấm{" "}
+              <b>Gửi thẩm định KYC</b>.
+            </Notice>
             <form ref={formRef} onChange={handleFormChange} onSubmit={submit} className="form-grid">
               <div
                 ref={ocrBannerRef}
@@ -248,34 +363,9 @@ export function KycProfile() {
               <Upload name="gpPhoto" label="Ảnh GPLX (Tự động đọc số & hạn GPLX)" required />
               <FormActions label={submitting ? "Đang gửi..." : "Gửi thẩm định KYC"} />
             </form>
-          </FormPopup>
-        </Panel>
-        <div>
-          <Panel title="Thông tin tài khoản">
-            <div className="account-info">
-              <div className="big-avatar">
-                <UserRound size={35} />
-              </div>
-              <h3>{person.name}</h3>
-              <p>{person.phone}</p>
-              {person.email && <p>{person.email}</p>}
-            </div>
-            {kyc && (
-              <div className="spec-grid slim">
-                <div>
-                  <span>CCCD</span>
-                  <b>{kyc.ccidMasked}</b>
-                </div>
-                <div>
-                  <span>GPLX</span>
-                  <b>{kyc.licenseMasked}</b>
-                </div>
-              </div>
-            )}
-          </Panel>
-          <Notice>Khách hàng chỉ được nhận xe sau khi nhân viên chi nhánh duyệt hồ sơ KYC.</Notice>
-        </div>
-      </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

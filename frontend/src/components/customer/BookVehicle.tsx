@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { CreditCard, UserRound, CarFront } from "lucide-react";
+import { CreditCard, UserRound, CarFront, ArrowLeft, ShieldAlert } from "lucide-react";
 import type { Booking, Person } from "@/lib/types";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Field, Upload, Notice } from "../shared/UI";
@@ -17,12 +18,43 @@ import {
   money,
   nowValue,
   phoneValid,
-  validRange,
 } from "@/lib/rules";
-import { uploadImage } from "@/lib/media";
 import { makeBasicAuth, tnDriveApi } from "@/lib/api";
 
-const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
+function toInputDateTime(raw: string): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(parsed);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
+  const hour = get("hour") === "24" ? "00" : get("hour");
+  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
+}
+
+function toLocalIso(val: string): string {
+  const input = toInputDateTime(val);
+  return input ? `${input}:00` : "";
+}
+
+function isValidVnRange(start: string, end: string): boolean {
+  const sIso = toLocalIso(start);
+  const eIso = toLocalIso(end);
+  const s = sIso ? new Date(`${sIso}+07:00`).getTime() : NaN;
+  const e = eIso ? new Date(`${eIso}+07:00`).getTime() : NaN;
+  return Number.isFinite(s) && Number.isFinite(e) && s > Date.now() && e > s;
+}
 
 export function BookVehicle({ quick = false }: { quick?: boolean }) {
   const { publicVehicles, catalogError } = useStore();
@@ -41,7 +73,7 @@ function BookingForm({ quick }: { quick: boolean }) {
   const { db, publicVehicles, session, authHeader, mutate, loginFromApi, toast } = useStore(),
     router = useRouter();
   const formPanelRef = useRef<HTMLDivElement>(null);
-  const [vehicleId, setVehicleId] = useState(queryParam("xe") || ""),
+  const [vehicleId, setVehicleId] = useState(""),
     [start, setStart] = useState(futureHours(24)),
     [end, setEnd] = useState(futureHours(72)),
     [service, setService] = useState<"self" | "driver">("self"),
@@ -49,7 +81,10 @@ function BookingForm({ quick }: { quick: boolean }) {
     [voucher, setVoucher] = useState(""),
     [submitting, setSubmitting] = useState(false),
     [realIds, setRealIds] = useState<string[]>([]),
+    [checkedBranches, setCheckedBranches] = useState<string[]>([]),
     [loadedApi, setLoadedApi] = useState(false),
+    [checking, setChecking] = useState(false),
+    [checkError, setCheckError] = useState(""),
     [formError, setFormError] = useState("");
 
   function showFormError(msg: string) {
@@ -58,42 +93,84 @@ function BookingForm({ quick }: { quick: boolean }) {
   }
 
   useEffect(() => {
-    const id = queryParam("xe");
-    if (id && db.vehicles.some((v) => v.id === id)) setVehicleId(id);
-    if (queryParam("start")) setStart(queryParam("start"));
-    if (queryParam("end")) setEnd(queryParam("end"));
+    const rawId = (queryParam("xe") || "").trim();
+    if (rawId) setVehicleId(/^\d+$/.test(rawId) ? `v${rawId}` : rawId);
+
+    const parsedStart = toInputDateTime(queryParam("start") || "");
+    const parsedEnd = toInputDateTime(queryParam("end") || "");
+    if (parsedStart) setStart(parsedStart);
+    if (parsedEnd) setEnd(parsedEnd);
   }, []);
+
+  const range = isValidVnRange(start, end);
 
   useEffect(() => {
     let live = true;
     setLoadedApi(false);
+    setChecking(false);
+    setCheckError("");
     setRealIds([]);
-    if (!validRange(start, end)) return;
-    const targets = db.branches.filter((b) => b.active && /^b\d+$/.test(b.id)).map((b) => Number(b.id.slice(1)));
-    Promise.all(targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end))))
-      .then((groups) => {
+    setCheckedBranches([]);
+    if (!range) return;
+
+    const targets = db.branches
+      .filter((b) => b.active && /^b\d+$/.test(b.id))
+      .map((b) => Number(b.id.slice(1)));
+    if (!targets.length) return;
+
+    setChecking(true);
+    Promise.allSettled(
+      targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end)))
+    )
+      .then((results) => {
         if (!live) return;
-        const ids = groups.flat().map((c) => `v${c.id}`);
+        const ids: string[] = [];
+        const okBranches: string[] = [];
+        let failed = 0;
+
+        results.forEach((res, idx) => {
+          if (res.status === "fulfilled") {
+            okBranches.push(`b${targets[idx]}`);
+            for (const c of res.value) ids.push(`v${c.id}`);
+          } else {
+            failed++;
+          }
+        });
+
+        if (!okBranches.length) {
+          setCheckError("Không kiểm tra được lịch xe từ máy chủ.");
+          return;
+        }
+        if (failed > 0) {
+          setCheckError("Không kiểm tra được lịch xe tại một số chi nhánh. Vui lòng thử lại.");
+        }
+
         setRealIds(ids);
+        setCheckedBranches(okBranches);
         setLoadedApi(true);
-        setVehicleId((curr) => (ids.includes(curr) ? curr : ids[0] || curr));
+        setVehicleId((curr) => curr || ids[0] || "");
       })
-      .catch(() => {});
+      .finally(() => {
+        if (live) setChecking(false);
+      });
+
     return () => {
       live = false;
     };
-  }, [start, end, db.branches]);
+  }, [start, end, range, db.branches]);
 
-  const selectableVehicles = (publicVehicles || []).filter((v) => realIds.includes(v.id));
-  const car = selectableVehicles.find((v) => v.id === vehicleId) || selectableVehicles[0] || (publicVehicles || [])[0];
+  const car = (publicVehicles || []).find((v) => v.id === vehicleId) || (publicVehicles || [])[0];
   const p = db.people.find((x) => x.id === session?.personId && x.role === "customer");
-  const range = validRange(start, end);
+  const kyc = p ? db.kycs.find((k) => k.personId === p.id) : undefined;
+  const kycVerified = kyc?.status === "approved";
+
   const totals = bookingTotal(car.pricePerDay, start, end, service, extras),
     v = discountFor(db, voucher, car.branchId, totals.raw);
   const total = totals.raw - (v.error ? 0 : v.discount),
     deposit = Math.round((total * (db.settings.depositPercent ?? 30)) / 100),
     balance = total - deposit;
   const free = range && loadedApi && realIds.includes(car.id);
+  const submitDisabled = submitting || checking || !free || (!!voucher && !!v.error);
 
   async function handle(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -142,7 +219,6 @@ function BookingForm({ quick }: { quick: boolean }) {
         id: makeId("GUEST"),
         name,
         phone,
-        email: "",
         password: "",
         role: "customer",
         branchId: car.branchId,
@@ -166,7 +242,7 @@ function BookingForm({ quick }: { quick: boolean }) {
         payload.append("name", name);
         payload.append("phone", phone);
         payload.append("tempPassword", demoPassword);
-        payload.append("vehicleId", car.id.slice(1));
+        payload.append("vehicleId", car.id.replace(/^v/, ""));
         payload.append("from", toLocalIso(start));
         payload.append("to", toLocalIso(end));
         payload.append("file", licensePhoto!);
@@ -201,8 +277,8 @@ function BookingForm({ quick }: { quick: boolean }) {
         personId: guestPerson?.id || p!.id,
         name,
         phone,
-        start: new Date(start).toISOString(),
-        end: new Date(end).toISOString(),
+        start: new Date(`${toLocalIso(start)}+07:00`).toISOString(),
+        end: new Date(`${toLocalIso(end)}+07:00`).toISOString(),
         service,
         addons: extras,
         voucher: voucher.toUpperCase().trim(),
@@ -248,9 +324,11 @@ function BookingForm({ quick }: { quick: boolean }) {
         );
       }
       toast(`Đã tạo đơn giữ chỗ #${createdId}. Hoàn tất tiền cọc trong ${db.settings.holdMinutes} phút.`);
-      router.push("/customer/thanh-toan-coc?don=" + booking.id);
-    } catch (err: any) {
-      showFormError(err?.message || "Không thể giữ chỗ xe trên hệ thống.");
+      router.push("/customer/thanh-toan-coc?don=" + encodeURIComponent(booking.id));
+    } catch (err) {
+      showFormError(
+        (err as { message?: string } | null)?.message || "Không thể giữ chỗ xe trên hệ thống."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -262,13 +340,58 @@ function BookingForm({ quick }: { quick: boolean }) {
         eyebrow={quick ? "KHÁCH VÃNG LAI" : "BƯỚC 1 / 2"}
         title={quick ? "Đặt xe nhanh không cần tài khoản" : "Đặt xe & chọn dịch vụ"}
         desc="Tạm giữ xe trong thời gian giới hạn và thanh toán 30% tiền cọc."
+        actions={
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <Link href="/customer/tim-xe" className="btn btn-secondary">
+              <ArrowLeft size={16} /> Chọn xe khác
+            </Link>
+            <button
+              type="submit"
+              form="booking-form"
+              className="btn"
+              disabled={submitDisabled}
+            >
+              <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
+            </button>
+          </div>
+        }
       />
+
+      {!quick && p && !kycVerified && (
+        <Notice type="warning">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>
+              <ShieldAlert size={16} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+              <b>Tài khoản chưa hoàn tất xác thực KYC:</b> Bạn vẫn có thể đặt đơn và thanh toán cọc giữ xe ngay,
+              sau đó hệ thống sẽ chuyển sang trang xác thực CCCD &amp; GPLX để chi nhánh duyệt trước khi nhận xe.
+            </span>
+            <Link href="/customer/ho-so-kyc" className="btn btn-secondary">
+              Xác thực KYC ngay
+            </Link>
+          </div>
+        </Notice>
+      )}
+
       {quick && (
         <Notice>
           Đặt nhanh sẽ tạo tài khoản nếu số điện thoại chưa đăng ký. Vui lòng lưu mật khẩu được cấp và hoàn tất xác minh hồ sơ.
         </Notice>
       )}
-      <form className="booking-layout" onSubmit={handle} onChange={() => formError && setFormError("")} noValidate>
+      <form
+        id="booking-form"
+        className="booking-layout"
+        onSubmit={handle}
+        onChange={() => formError && setFormError("")}
+        noValidate
+      >
         <div className="panel" ref={formPanelRef}>
           <div className="panel-head">
             <div>
@@ -280,9 +403,12 @@ function BookingForm({ quick }: { quick: boolean }) {
           <label className="field">
             <span>Phương tiện</span>
             <select value={car.id} onChange={(e) => setVehicleId(e.target.value)}>
-              {selectableVehicles.map((c) => (
+              {(publicVehicles || []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} · {c.plate}
+                  {loadedApi && range && checkedBranches.includes(c.branchId) && !realIds.includes(c.id)
+                    ? " (Không trống trong lịch này)"
+                    : ""}
                 </option>
               ))}
             </select>
@@ -297,11 +423,20 @@ function BookingForm({ quick }: { quick: boolean }) {
               <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />
             </label>
           </div>
-          {free ? (
+          {!range ? (
+            <Notice type="warning">Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.</Notice>
+          ) : checking ? (
+            <Notice>Đang kiểm tra lịch xe...</Notice>
+          ) : free ? (
             <Notice type="success">Xe khả dụng trong khoảng thời gian này.</Notice>
-          ) : (
-            <Notice type="warning">Chưa đủ điều kiện giữ xe: lịch không hợp lệ, trùng đơn hoặc xe không sẵn sàng.</Notice>
-          )}
+          ) : loadedApi ? (
+            <Notice type="warning">
+              Xe đã chọn không trống trong khoảng thời gian này. Vui lòng đổi thời gian hoặc chọn xe khác.
+            </Notice>
+          ) : !checkError ? (
+            <Notice>Đang chờ tải danh sách chi nhánh...</Notice>
+          ) : null}
+          {checkError && <Notice type="error">{checkError}</Notice>}
           <h3>Hình thức thuê</h3>
           <div className="choice-row">
             <button
@@ -414,7 +549,11 @@ function BookingForm({ quick }: { quick: boolean }) {
             <span>Thu tại bãi 70%</span>
             <b>{money(balance)}</b>
           </div>
-          <button type="submit" className="btn btn-full" disabled={submitting || !free || (!!voucher && !!v.error)}>
+          <button
+            type="submit"
+            className="btn btn-full"
+            disabled={submitDisabled}
+          >
             <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
           </button>
         </div>

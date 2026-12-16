@@ -14,13 +14,13 @@ const image=[
 ];
 export function seed():Database {
  const people:Person[]=[
-  {id:"c1",name:"Nguyễn Minh Anh",phone:"0901234567",email:"khach@demo.tndrive.vn",password:"123456",role:"customer",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-80)},
-  {id:"c2",name:"Trần Quốc Khang",phone:"0901234000",email:"khach2@demo.tndrive.vn",password:"123456",role:"customer",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-50)},
-  {id:"s1",name:"Phạm Hoàng Nam",phone:"0902222222",email:"staff@demo.tndrive.vn",password:"123456",role:"staff",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-90)},
-  {id:"s2",name:"Lê Thị Thanh",phone:"0902222223",email:"staff2@demo.tndrive.vn",password:"123456",role:"staff",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-90)},
-  {id:"m1",name:"Trần Thu Hà",phone:"0903333333",email:"manager@demo.tndrive.vn",password:"123456",role:"manager",branchId:"b1",active:true,createdAt:plusDays(-100)},
-  {id:"m2",name:"Đặng Quốc Huy",phone:"0903333334",email:"manager2@demo.tndrive.vn",password:"123456",role:"manager",branchId:"b2",active:true,createdAt:plusDays(-100)},
-  {id:"a1",name:"Võ Minh Tâm",phone:"0904444444",email:"admin@demo.tndrive.vn",password:"123456",role:"admin",branchId:"b1",active:true,createdAt:plusDays(-100)}
+  {id:"c1",name:"Nguyễn Minh Anh",phone:"0901234567",password:"123456",role:"customer",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-80)},
+  {id:"c2",name:"Trần Quốc Khang",phone:"0901234000",password:"123456",role:"customer",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-50)},
+  {id:"s1",name:"Phạm Hoàng Nam",phone:"0902222222",password:"123456",role:"staff",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-90)},
+  {id:"s2",name:"Lê Thị Thanh",phone:"0902222223",password:"123456",role:"staff",branchId:"b1",active:true,licenseClass:"B",createdAt:plusDays(-90)},
+  {id:"m1",name:"Trần Thu Hà",phone:"0903333333",password:"123456",role:"manager",branchId:"b1",active:true,createdAt:plusDays(-100)},
+  {id:"m2",name:"Đặng Quốc Huy",phone:"0903333334",password:"123456",role:"manager",branchId:"b2",active:true,createdAt:plusDays(-100)},
+  {id:"a1",name:"Võ Minh Tâm",phone:"0904444444",password:"123456",role:"admin",branchId:"b1",active:true,createdAt:plusDays(-100)}
  ];
  const vehicles:Vehicle[]=[
  {id:"v1",plate:"59A-123.45",brand:"Toyota",name:"Toyota Vios",category:"Sedan",seats:5,pricePerDay:680000,branchId:"b1",status:"ready",km:22340,fuel:80,image:image[0]},

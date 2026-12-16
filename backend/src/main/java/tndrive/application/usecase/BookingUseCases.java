@@ -1,4 +1,6 @@
 package tndrive.application.usecase;
+import java.time.ZoneId;
+
 import tndrive.application.port.BookingPort;
 import tndrive.domain.Booking;
 import tndrive.domain.HoldReceipt;
@@ -12,9 +14,12 @@ public final class BookingUseCases {
     public HoldReceipt hold(String phone,long vehicleId,RentalPeriod period) {
         return hold(phone,vehicleId,period,null);
     }
-    public HoldReceipt hold(String phone,long vehicleId,RentalPeriod period,String voucherCode) {
-        if(vehicleId<=0 || !period.start().isAfter(LocalDateTime.now()))
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    public HoldReceipt hold(String phone, long vehicleId, RentalPeriod period, String voucherCode) {
+        if (vehicleId <= 0 || !period.start().isAfter(LocalDateTime.now(VN_ZONE)))
             throw new IllegalArgumentException("Xe hoặc ngày nhận không hợp lệ");
-        return bookings.createHold(phone,vehicleId,period,voucherCode);
+        return bookings.createHold(phone, vehicleId, period, voucherCode);
     }
+
 }

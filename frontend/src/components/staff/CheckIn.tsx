@@ -2,9 +2,9 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { useScope, str, num } from "../shared/helpers";
 import { useStore } from "../shared/Store";
-import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup } from "../shared/UI";
+import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup, ActionIcon } from "../shared/UI";
 import { dt, getPhoto, isImage, nowValue } from "@/lib/rules";
-import {uploadImage} from "@/lib/media";
+import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 import { mergeStaffApiBookings } from "./KycReview";
 
@@ -13,7 +13,8 @@ export function StaffCheckin() {
   const { authHeader } = useStore();
   const currentStaff = session?.role === "staff" ? session.personId : "s1";
   const [id, setId] = useState(""),
-    [submitting, setSubmitting] = useState(false);
+    [submitting, setSubmitting] = useState(false),
+    [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!authHeader) return;
@@ -61,16 +62,14 @@ export function StaffCheckin() {
 
     setSubmitting(true);
     try {
-      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
-      const uploaded=await uploadImage(authHeader,photo!,"condition");
-      {
-        await tnDriveApi.checkIn(authHeader, Number(b.id), {
-          soKm: km,
-          nhienLieu: fuel,
-          collectedBalance: collected,
-          photoUrl: uploaded,
-        });
-      }
+      if (!authHeader || !/^\d+$/.test(b.id)) throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded = await uploadImage(authHeader, photo!, "condition");
+      await tnDriveApi.checkIn(authHeader, Number(b.id), {
+        soKm: km,
+        nhienLieu: fuel,
+        collectedBalance: collected,
+        photoUrl: uploaded,
+      });
 
       mutate((d) => ({
         ...d,
@@ -84,6 +83,7 @@ export function StaffCheckin() {
       toast("Bàn giao thành công. Đơn chuyển sang trạng thái Đang thuê.");
       setId("");
       form.reset();
+      setOpen(false);
     } catch (err: any) {
       toast(err?.message || "Bàn giao xe thất bại.", "bad");
     } finally {
@@ -92,20 +92,17 @@ export function StaffCheckin() {
   }
 
   return (
-    <div className="content-grid">
-      <Panel title={`Đơn đủ điều kiện bàn giao (${orders.length})`}>
-        <DataTable
-          headers={["Mã đơn", "Khách hàng", "Xe", "Nhận xe"]}
-          rows={orders.map((x) => [x.id, x.name, db.vehicles.find((v) => v.id === x.vehicleId)?.name || "", dt(x.start)])}
-        />
-        <Notice>Các đơn đã được duyệt KYC tại chi nhánh sẽ tự động hiển thị tại đây.</Notice>
-      </Panel>
-      <Panel title="Biên bản bàn giao điện tử">
+    <Panel
+      title={`Đơn đủ điều kiện bàn giao (${orders.length})`}
+      subtitle="Các đơn đã được duyệt KYC tại chi nhánh sẽ tự động hiển thị tại đây."
+      action={
         <FormPopup
+          inline
+          open={open}
+          onOpenChange={setOpen}
           title="Biên bản bàn giao xe (Check-in)"
           trigger="Bắt đầu bàn giao"
           disabled={!b || !car}
-          description="Chọn đơn đã duyệt KYC và nhập thông tin bàn giao."
         >
           {b && car ? (
             <form key={b.id} onSubmit={submit} className="form-grid">
@@ -136,7 +133,28 @@ export function StaffCheckin() {
             <Empty title="Chưa có đơn đủ điều kiện" />
           )}
         </FormPopup>
-      </Panel>
-    </div>
+      }
+    >
+      <DataTable
+        unit="đơn"
+        headers={["Mã đơn", "Khách hàng", "Xe", "Nhận xe", "Thao tác"]}
+        rows={orders.map((x) => [
+          <b key={x.id}>#{x.id}</b>,
+          x.name,
+          db.vehicles.find((v) => v.id === x.vehicleId)?.name || "",
+          dt(x.start),
+          <ActionIcon
+            key={x.id}
+            action="approve"
+            label="Bàn giao"
+            showLabel
+            onClick={() => {
+              setId(x.id);
+              setOpen(true);
+            }}
+          />,
+        ])}
+      />
+    </Panel>
   );
 }

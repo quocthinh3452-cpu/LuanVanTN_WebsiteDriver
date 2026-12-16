@@ -149,7 +149,7 @@ TN-DRIVE-NEXTJS-BUSINESS-V3/
 - Tài khoản và mật khẩu demo lưu cục bộ, **không** có backend bảo mật và phân quyền thật.
 - Dữ liệu từ nhiều tab hoặc máy khác nhau **không đồng bộ**. Khóa xe 10 phút chỉ là mô phỏng giao diện, không thể chống tranh chấp hai khách đồng thời ở quy mô thật.
 - Mã OTP `123456` là demo, không gửi SMS.
-- MoMo/VNPay, Gemini API, gửi email, hóa đơn điện tử, hợp đồng PDF có giá trị pháp lý, upload hồ sơ và chữ ký điện tử **chưa có tích hợp thật**.
+- MoMo/VNPay, Gemini API, hóa đơn điện tử, hợp đồng PDF có giá trị pháp lý, upload hồ sơ và chữ ký điện tử **chưa có tích hợp thật**.
 - Ảnh giấy tờ **không tải lên máy chủ**, frontend chỉ lưu tên tệp và số định danh đã che. Không nhập CCCD thật khi demo.
 - Không lưu API Key Gemini vào frontend; API Key thật phải nằm ở backend, dùng biến môi trường.
 - Hình xe dùng ảnh Unsplash minh họa, **không đảm bảo đúng mẫu xe**.

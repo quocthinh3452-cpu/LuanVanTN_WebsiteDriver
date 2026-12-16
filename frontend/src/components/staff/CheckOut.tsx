@@ -3,9 +3,9 @@ import { useState, useEffect, type FormEvent } from "react";
 import { useScope } from "../shared/helpers";
 import { useStore } from "../shared/Store";
 import { futureDate } from "../shared/time";
-import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup } from "../shared/UI";
+import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup, ActionIcon } from "../shared/UI";
 import { checkoutCost, dt, getPhoto, isImage, money, nowValue } from "@/lib/rules";
-import {uploadImage} from "@/lib/media";
+import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 import { mergeStaffApiBookings } from "./KycReview";
 
@@ -36,7 +36,8 @@ export function StaffCheckout() {
     [damage, setDamage] = useState(false),
     [settled, setSettled] = useState(false),
     [fuel, setFuel] = useState(60),
-    [submitting, setSubmitting] = useState(false);
+    [submitting, setSubmitting] = useState(false),
+    [open, setOpen] = useState(false);
 
   const b = orders.find((o) => o.id === id) || orders[0],
     car = db.vehicles.find((v) => v.id === b?.vehicleId);
@@ -66,19 +67,17 @@ export function StaffCheckout() {
 
     setSubmitting(true);
     try {
-      if(!authHeader||!/^\d+$/.test(b.id))throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
-      const uploaded=await uploadImage(authHeader,photo!,"condition");
-      {
-        await tnDriveApi.checkOut(authHeader, Number(b.id), {
-          soKm: newKm,
-          nhienLieu: fuel,
-          returnAt: toLocalIso(returnAt),
-          damage,
-          extraFee: calculation.extraFee,
-          refund: calculation.refund,
-          photoUrl: uploaded,
-        });
-      }
+      if (!authHeader || !/^\d+$/.test(b.id)) throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const uploaded = await uploadImage(authHeader, photo!, "condition");
+      await tnDriveApi.checkOut(authHeader, Number(b.id), {
+        soKm: newKm,
+        nhienLieu: fuel,
+        returnAt: toLocalIso(returnAt),
+        damage,
+        extraFee: calculation.extraFee,
+        refund: calculation.refund,
+        photoUrl: uploaded,
+      });
 
       mutate((d) => ({
         ...d,
@@ -111,6 +110,7 @@ export function StaffCheckout() {
       setId("");
       setKm("");
       setSettled(false);
+      setOpen(false);
     } catch (err: any) {
       toast(err?.message || "Thu hồi xe thất bại.", "bad");
     } finally {
@@ -119,20 +119,17 @@ export function StaffCheckout() {
   }
 
   return (
-    <div className="content-grid">
-      <Panel title={`Đơn đang thuê (${orders.length})`}>
-        <DataTable
-          headers={["Mã đơn", "Xe", "Khách", "Trả dự kiến"]}
-          rows={orders.map((x) => [x.id, db.vehicles.find((v) => v.id === x.vehicleId)?.name || "", x.name, dt(x.end)])}
-        />
-        <Notice>Phí được tính theo quy tắc chi nhánh. Trả trước hơn 3 giờ có thể phát sinh hoàn tiền.</Notice>
-      </Panel>
-      <Panel title="Đối chiếu hiện trạng & quyết toán">
+    <Panel
+      title={`Đơn đang thuê (${orders.length})`}
+      subtitle="Phí được tính theo quy tắc chi nhánh. Trả trước hơn 3 giờ có thể phát sinh hoàn tiền."
+      action={
         <FormPopup
+          inline
+          open={open}
+          onOpenChange={setOpen}
           title="Thu hồi xe & quyết toán (Check-out)"
           trigger="Bắt đầu thu hồi xe"
           disabled={!b || !car}
-          description="Hoàn tất kiểm tra xe và các khoản thu, sau đó đóng đơn thuê."
         >
           {b && car ? (
             <form onSubmit={submit} className="form-grid">
@@ -212,7 +209,29 @@ export function StaffCheckout() {
             <Empty title="Chưa có đơn đang thuê" />
           )}
         </FormPopup>
-      </Panel>
-    </div>
+      }
+    >
+      <DataTable
+        unit="đơn"
+        headers={["Mã đơn", "Xe", "Khách", "Trả dự kiến", "Thao tác"]}
+        rows={orders.map((x) => [
+          <b key={x.id}>#{x.id}</b>,
+          db.vehicles.find((v) => v.id === x.vehicleId)?.name || "",
+          x.name,
+          dt(x.end),
+          <ActionIcon
+            key={x.id}
+            action="check"
+            label="Thu hồi xe"
+            showLabel
+            onClick={() => {
+              setId(x.id);
+              setKm("");
+              setOpen(true);
+            }}
+          />,
+        ])}
+      />
+    </Panel>
   );
 }

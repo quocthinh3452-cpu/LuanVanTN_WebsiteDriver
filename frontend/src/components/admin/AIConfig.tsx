@@ -42,6 +42,7 @@ export function AIConfig() {
   const parsed = splitPrompt(db.ai.prompt || "");
   const [topics, setTopics] = useState<GuestTopic[]>(parsed.guestTopics);
   const [geminiReady, setGeminiReady] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setTopics(splitPrompt(db.ai.prompt || "").guestTopics);
@@ -90,101 +91,126 @@ export function AIConfig() {
     const combinedPrompt = `${systemPrompt}${FAQ_DELIMITER}${JSON.stringify(cleanTopics)}`;
     if (!(await mutate((d) => ({ ...d, ai: { model, prompt: combinedPrompt, enabled } })))) return;
     toast("Đã lưu cấu hình Gemini & kịch bản Chatbot.");
+    setOpen(false);
   }
+
+  const activeModel = db.ai.model === "gemini-demo" ? "gemini-2.5-flash" : db.ai.model;
 
   return (
     <div className="content-grid">
-      <Panel title="Kịch bản tư vấn & Phân quyền Chatbot">
-        <FormPopup
-          title="Cấu hình trợ lý AI Gemini"
-          trigger="Sửa cấu hình Chatbot"
-          description="Thiết lập model Gemini cho khách đã đăng nhập và bộ câu hỏi cơ bản cho khách vãng lai."
-        >
-          <form onSubmit={submit} noValidate>
-            <Select
-              name="model"
-              label="Model AI (áp dụng khi khách đã đăng nhập)"
-              defaultValue={db.ai.model === "gemini-demo" ? "gemini-2.5-flash" : db.ai.model}
-              options={[
-                { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Nhanh, khuyên dùng)" },
-                { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Phân tích chuyên sâu)" },
-                { value: "rule-based", label: "Chỉ trả lời theo từ khóa (Không dùng Gemini)" },
-              ]}
-            />
-            <Textarea
-              name="prompt"
-              label="System Prompt chuyên sâu (dành cho khách đã đăng nhập)"
-              required
-              defaultValue={parsed.systemPrompt}
-            />
+      <Panel
+        title="Kịch bản tư vấn & Phân quyền Chatbot"
+        action={
+          <FormPopup
+            inline
+            open={open}
+            onOpenChange={setOpen}
+            title="Cấu hình trợ lý AI Gemini"
+            trigger="Sửa cấu hình Chatbot"
+          >
+            <form onSubmit={submit} noValidate>
+              <Select
+                name="model"
+                label="Model AI (áp dụng khi khách đã đăng nhập)"
+                defaultValue={activeModel}
+                options={[
+                  { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Nhanh, khuyên dùng)" },
+                  { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Phân tích chuyên sâu)" },
+                  { value: "rule-based", label: "Chỉ trả lời theo từ khóa (Không dùng Gemini)" },
+                ]}
+              />
+              <Textarea
+                name="prompt"
+                label="System Prompt chuyên sâu (dành cho khách đã đăng nhập)"
+                required
+                defaultValue={parsed.systemPrompt}
+              />
 
-            <div style={{ margin: "14px 0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <b style={{ fontSize: 13, color: "#243c58" }}>
-                  Câu trò chuyện cơ bản cho khách vãng lai ({topics.length})
-                </b>
-                <Button secondary onClick={addTopic}>
-                  <Plus size={15} /> Thêm câu hỏi cơ bản
-                </Button>
-              </div>
-              {topics.map((t, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    border: "1px solid #dfe7f0",
-                    borderRadius: 8,
-                    padding: 12,
-                    marginBottom: 10,
-                    background: "#f9fbfd",
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                    <input
-                      value={t.question}
-                      onChange={(e) => updateTopic(idx, "question", e.target.value)}
-                      placeholder="Câu hỏi cơ bản (VD: Đặt cọc bao nhiêu phần trăm?)"
+              <div style={{ margin: "14px 0" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <b style={{ fontSize: 13, color: "#243c58" }}>
+                    Câu trò chuyện cơ bản cho khách vãng lai ({topics.length})
+                  </b>
+                  <Button type="button" secondary onClick={addTopic}>
+                    <Plus size={15} /> Thêm câu hỏi cơ bản
+                  </Button>
+                </div>
+                {topics.map((t, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      border: "1px solid #dfe7f0",
+                      borderRadius: 8,
+                      padding: 12,
+                      marginBottom: 10,
+                      background: "#f9fbfd",
+                    }}
+                  >
+                    <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                      <input
+                        value={t.question}
+                        onChange={(e) => updateTopic(idx, "question", e.target.value)}
+                        placeholder="Câu hỏi cơ bản (VD: Đặt cọc bao nhiêu phần trăm?)"
+                        style={{
+                          flex: 1,
+                          height: 38,
+                          border: "1px solid #dce5ef",
+                          borderRadius: 6,
+                          padding: "0 10px",
+                          background: "#fff",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="action-icon danger"
+                        title="Xóa câu hỏi"
+                        onClick={() => removeTopic(idx)}
+                        disabled={topics.length <= 1}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                    <textarea
+                      value={t.answer}
+                      onChange={(e) => updateTopic(idx, "answer", e.target.value)}
+                      placeholder="Câu trả lời cơ bản hiển thị cho khách vãng lai..."
                       style={{
-                        flex: 1,
-                        height: 38,
+                        width: "100%",
+                        minHeight: 64,
                         border: "1px solid #dce5ef",
                         borderRadius: 6,
-                        padding: "0 10px",
+                        padding: 10,
                         background: "#fff",
                       }}
                     />
-                    <button
-                      type="button"
-                      className="action-icon danger"
-                      title="Xóa câu hỏi"
-                      onClick={() => removeTopic(idx)}
-                      disabled={topics.length <= 1}
-                    >
-                      <Trash2 size={15} />
-                    </button>
                   </div>
-                  <textarea
-                    value={t.answer}
-                    onChange={(e) => updateTopic(idx, "answer", e.target.value)}
-                    placeholder="Câu trả lời cơ bản hiển thị cho khách vãng lai..."
-                    style={{
-                      width: "100%",
-                      minHeight: 64,
-                      border: "1px solid #dce5ef",
-                      borderRadius: 6,
-                      padding: 10,
-                      background: "#fff",
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
 
-            <label className="check-field">
-              <input name="enabled" type="checkbox" defaultChecked={db.ai.enabled} /> Bật chatbot khách hàng
-            </label>
-            <FormActions label="Lưu cấu hình" />
-          </form>
-        </FormPopup>
+              <label className="check-field">
+                <input name="enabled" type="checkbox" defaultChecked={db.ai.enabled} /> Bật chatbot khách hàng
+              </label>
+              <FormActions label="Lưu cấu hình" />
+            </form>
+          </FormPopup>
+        }
+      >
+        <div className="spec-grid">
+          <div>
+            <span>Model AI hiện tại</span>
+            <b>{activeModel}</b>
+          </div>
+          <div>
+            <span>Kịch bản khách vãng lai</span>
+            <b>{parsed.guestTopics.length} câu hỏi mẫu</b>
+          </div>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <small className="block-muted" style={{ marginBottom: 4 }}>
+            System Prompt đang áp dụng:
+          </small>
+          <p style={{ margin: 0, fontSize: 13 }}>{parsed.systemPrompt || "Chưa thiết lập"}</p>
+        </div>
       </Panel>
 
       <Panel title="Trạng thái kết nối & Phân quyền">
@@ -195,14 +221,20 @@ export function AIConfig() {
         <div className="status-row">
           <span>API Key Gemini trên Backend:</span>
           <Pill tone={geminiReady ? "green" : "orange"}>
-            {geminiReady === null ? "Đang kiểm tra..." : geminiReady ? "Đã kết nối Gemini" : "Chưa cấu hình GEMINI_API_KEY"}
+            {geminiReady === null
+              ? "Đang kiểm tra..."
+              : geminiReady
+                ? "Đã kết nối Gemini"
+                : "Chưa cấu hình GEMINI_API_KEY"}
           </Pill>
         </div>
         <Notice>
-          <b>Khách vãng lai (chưa đăng nhập):</b> Chỉ sử dụng các câu hỏi cơ bản lấy từ Backend (bảng giá, chi nhánh, thủ tục). Nếu hỏi chuyên sâu, hệ thống yêu cầu đăng nhập.
+          <b>Khách vãng lai (chưa đăng nhập):</b> Chỉ sử dụng các câu hỏi cơ bản lấy từ Backend (bảng giá, chi nhánh,
+          thủ tục). Nếu hỏi chuyên sâu, hệ thống yêu cầu đăng nhập.
         </Notice>
         <Notice type="success">
-          <b>Khách đã đăng nhập:</b> Kết nối trực tiếp model <b>{db.ai.model === "gemini-demo" ? "gemini-2.5-flash" : db.ai.model}</b> kèm dữ liệu hồ sơ KYC, đơn thuê, xe trống và voucher thực tế.
+          <b>Khách đã đăng nhập:</b> Kết nối trực tiếp model <b>{activeModel}</b> kèm dữ liệu hồ sơ KYC, đơn thuê, xe
+          trống và voucher thực tế.
         </Notice>
       </Panel>
     </div>
