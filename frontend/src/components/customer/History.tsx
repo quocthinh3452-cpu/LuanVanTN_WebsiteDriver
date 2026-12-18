@@ -5,16 +5,27 @@ import { useState, useEffect, useMemo } from "react";
 import { Plus, ChevronLeft, ChevronRight, ShieldAlert } from "lucide-react";
 import type { Booking } from "@/lib/types";
 import { useStore } from "../shared/Store";
-import { Heading, Panel, Button, Notice, DataTable, BookingBadge, Pill, ActionIcon, Modal } from "../shared/UI";
+import {
+  Heading,
+  Panel,
+  Button,
+  Notice,
+  DataTable,
+  BookingBadge,
+  Pill,
+  ActionIcon,
+  Modal,
+} from "../shared/UI";
 import { downloadText } from "../shared/helpers";
-import { dt, money, nowValue } from "@/lib/rules";
-import { tnDriveApi } from "@/lib/api";
+import { dt, money, nowValue, netRental } from "@/lib/rules";
+import { apiFetch, tnDriveApi } from "@/lib/api";
 
 const ORDERS_PER_PAGE = 5;
 
 export function History() {
   const { db, session, authHeader, toast, mutate } = useStore(),
     router = useRouter();
+  const [detailId, setDetailId] = useState("");
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "cancelled">("all");
@@ -66,6 +77,16 @@ export function History() {
               return {
                 ...oldBooking,
                 id: bookingId,
+                contractBody: r.contractBody,
+                invoiceNo: r.invoiceNo,
+                invoiceTotal: r.invoiceTotal,
+                rating: r.rating,
+                reviewComment: r.reviewComment,
+                managerReply: r.managerReply,
+                paidDeposit: Number(r.paidDeposit || 0),
+                paidBalance: Number(r.paidBalance || 0),
+                paidExtra: Number(r.paidExtra || 0),
+                paidRefund: Number(r.paidRefund || 0),
                 vehicleId,
                 personId: session.personId,
                 name: me?.name || oldBooking?.name || "Khách hàng",
@@ -75,16 +96,23 @@ export function History() {
                 service: r.service === "co_tai_xe" ? "driver" : "self",
                 addons: oldBooking?.addons || [],
                 voucher: oldBooking?.voucher || "",
-                base: Number(r.baseAmount || total),
+                base: Number(r.baseAmount ?? total),
                 addonTotal: Number(r.addonAmount || 0),
                 discount: Number(r.discountAmount || 0),
                 total,
                 deposit,
                 balance: Math.max(0, total - deposit),
-                createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : oldBooking?.createdAt || nowValue(),
-                expiresAt: r.expiresAt ? new Date(r.expiresAt).toISOString() : oldBooking?.expiresAt || nowValue(),
+                createdAt: r.createdAt
+                  ? new Date(r.createdAt).toISOString()
+                  : oldBooking?.createdAt || nowValue(),
+                expiresAt: r.expiresAt
+                  ? new Date(r.expiresAt).toISOString()
+                  : oldBooking?.expiresAt || nowValue(),
                 status: mappedStatus,
-                forfeitedDeposit: mappedStatus === "cancelled" ? deposit : oldBooking?.forfeitedDeposit,
+                forfeitedDeposit:
+                  mappedStatus === "cancelled"
+                    ? Math.max(0, Number(r.paidDeposit || 0) - Number(r.paidRefund || 0))
+                    : oldBooking?.forfeitedDeposit,
                 reviewId: r.rating != null ? `RV-${bookingId}` : oldBooking?.reviewId,
                 fineReview:
                   mappedStatus === "completed"
@@ -108,7 +136,9 @@ export function History() {
               };
             });
 
-            const localOnly = prev.bookings.filter((b) => !apiBookings.some((a) => a.id === b.id));
+            const localOnly = prev.bookings.filter(
+              (b) => b.personId !== session.personId && !apiBookings.some((a) => a.id === b.id),
+            );
             return {
               ...prev,
               vehicles: nextVehicles,
@@ -131,13 +161,12 @@ export function History() {
 
   const mine = useMemo(
     () => db.bookings.filter((b) => b.personId === session?.personId),
-    [db.bookings, session?.personId]
+    [db.bookings, session?.personId],
   );
 
   const kyc = session?.personId ? db.kycs.find((k) => k.personId === session.personId) : undefined;
   const needsKycSubmit = !kyc || (kyc.status !== "approved" && kyc.status !== "pending");
   const hasDepositedAwaitingKyc = needsKycSubmit && mine.some((b) => b.status === "deposited");
-
 
   const filteredMine = useMemo(() => {
     if (statusFilter === "active") {
@@ -160,13 +189,12 @@ export function History() {
   const safePage = Math.min(page, totalPages);
   const pagedMine = filteredMine.slice((safePage - 1) * ORDERS_PER_PAGE, safePage * ORDERS_PER_PAGE);
 
+  const detail = mine.find((b) => b.id === detailId);
   const cancelBooking = mine.find((b) => b.id === cancelId);
   const canCancel = (b: Booking) => ["deposited", "kyc-approved"].includes(b.status);
 
   function contract(b: Booking) {
-    const v = db.vehicles.find((v) => v.id === b.vehicleId);
-    const content = `HỢP ĐỒNG THUÊ XE - TN DRIVE\nMã đơn: #${b.id}\nNgười thuê: ${b.name}\nĐiện thoại: ${b.phone}\nXe: ${v?.name} - ${v?.plate}\nNhận xe: ${dt(b.start)}\nTrả xe: ${dt(b.end)}\nTiền thuê: ${money(b.total)}\nCọc đã ghi nhận: ${money(b.deposit)}\nTrạng thái: ${b.status}`;
-    downloadText("hop-dong-" + b.id + ".txt", content);
+    if (b.contractBody) downloadText("hop-dong-" + b.id + ".docx", b.contractBody);
   }
 
   async function confirmCancel() {
@@ -187,7 +215,7 @@ export function History() {
                 forfeitedDeposit: x.deposit,
                 cancelledAt: nowValue(),
               }
-            : x
+            : x,
         ),
       }));
       toast("Đã hủy đơn thuê. Theo hợp đồng, tiền cọc bị mất 100%.", "bad");
@@ -201,6 +229,7 @@ export function History() {
 
   return (
     <div className="container public-page">
+      {detail && <TripDetails key={detail.id} b={detail} close={() => setDetailId("")} />}
       <Heading
         eyebrow="TÀI KHOẢN"
         title="Đơn thuê của tôi"
@@ -236,8 +265,8 @@ export function History() {
           >
             <span>
               <ShieldAlert size={16} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
-              <b>Bạn có đơn đã đặt cọc nhưng chưa hoàn tất xác thực KYC!</b> Vui lòng tải lên CCCD &amp; GPLX để
-              chi nhánh phê duyệt trước giờ nhận xe.
+              <b>Bạn có đơn đã đặt cọc nhưng chưa hoàn tất xác thực KYC!</b> Vui lòng tải lên CCCD &amp; GPLX
+              để chi nhánh phê duyệt trước giờ nhận xe.
             </span>
             <Link className="btn" href="/customer/ho-so-kyc">
               Xác thực KYC ngay
@@ -253,9 +282,7 @@ export function History() {
       ) : (
         <>
           <Panel
-            title={`Lịch sử đơn thuê (${filteredMine.length}${
-              statusFilter !== "all" ? ` / ${mine.length}` : ""
-            })`}
+            title={`Lịch sử đơn thuê (${filteredMine.length}${statusFilter !== "all" ? ` / ${mine.length}` : ""})`}
           >
             <div className="choice-row" style={{ marginBottom: 14 }}>
               {[
@@ -263,7 +290,8 @@ export function History() {
                 {
                   key: "active",
                   label: `Đang xử lý / thuê (${
-                    mine.filter((b) => ["holding", "deposited", "kyc-approved", "rented"].includes(b.status)).length
+                    mine.filter((b) => ["holding", "deposited", "kyc-approved", "rented"].includes(b.status))
+                      .length
                   })`,
                 },
                 {
@@ -292,7 +320,15 @@ export function History() {
             </Notice>
 
             <DataTable
-              headers={["Mã đơn / xe", "Lịch nhận – trả", "Tổng tiền", "Đã cọc 30%", "Còn lại 70%", "Trạng thái", "Thao tác"]}
+              headers={[
+                "Mã đơn / xe",
+                "Lịch nhận – trả",
+                "Tổng tiền",
+                "Đã cọc",
+                "Còn phải trả",
+                "Trạng thái",
+                "Thao tác",
+              ]}
               rows={pagedMine.map((b) => [
                 <div key={b.id}>
                   <b>#{b.id}</b>
@@ -304,13 +340,20 @@ export function History() {
                   {dt(b.end)}
                 </div>,
                 money(b.total),
-                money(b.status === "holding" ? 0 : b.status === "cancelled" ? b.forfeitedDeposit || 0 : b.deposit),
-                money(b.status === "cancelled" ? 0 : b.balance),
+                money(b.paidDeposit ?? 0),
+                money(
+                  b.status === "cancelled"
+                    ? 0
+                    : Math.max(0, b.total - (b.paidDeposit || 0) - (b.paidBalance || 0)),
+                ),
                 <BookingBadge key={b.id} booking={b} />,
                 <div className="row-actions" key={b.id}>
-                  {b.status === "deposited" && needsKycSubmit && (
-                    <Button onClick={() => router.push("/customer/ho-so-kyc")}>Xác thực KYC</Button>
-                  )}
+                  {b.status === "deposited" &&
+                    (needsKycSubmit ||
+                      !kyc?.expiresAt ||
+                      Date.parse(kyc.expiresAt + "T23:59:59") < Date.parse(b.end)) && (
+                      <Button onClick={() => router.push("/customer/ho-so-kyc")}>Xác thực KYC</Button>
+                    )}
                   {b.status === "completed" && b.fineReview?.state === "dang_theo_doi" && (
                     <Pill tone="orange">Hậu kiểm đang theo dõi</Pill>
                   )}
@@ -336,20 +379,15 @@ export function History() {
                       onClick={() => setCancelId(b.id)}
                     />
                   )}
-                  {["deposited", "kyc-approved", "rented", "completed"].includes(b.status) && (
+                  <Button secondary onClick={() => setDetailId(b.id)}>
+                    Chi tiết & đánh giá
+                  </Button>
+                  {b.contractBody && (
                     <ActionIcon action="download" label="Tải hợp đồng" onClick={() => contract(b)} />
                   )}
                   {b.status === "cancelled" && !!b.forfeitedDeposit && (
                     <span className="muted">Mất cọc {money(b.forfeitedDeposit)}</span>
                   )}
-                  {b.status === "completed" && !b.reviewId && (
-                    <ActionIcon
-                      action="review"
-                      label="Đánh giá chuyến thuê"
-                      onClick={() => router.push("/customer/danh-gia?don=" + b.id)}
-                    />
-                  )}
-                  {b.status === "completed" && b.reviewId && <Pill tone="green">Đã đánh giá</Pill>}
                 </div>,
               ])}
             />
@@ -421,5 +459,164 @@ export function History() {
         </>
       )}
     </div>
+  );
+}
+
+type Review = {
+  bookingId: number;
+  customerName: string;
+  rating: number;
+  comment: string;
+  managerReply: string;
+  images: string[];
+};
+function TripDetails({ b, close }: { b: Booking; close: () => void }) {
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [state, setState] = useState("Đang tải đánh giá…");
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setState("Đang tải đánh giá…");
+    apiFetch<Review[]>("/api/public/vehicles/" + b.vehicleId.replace(/^v/, "") + "/reviews", {
+      signal: ctrl.signal,
+      cache: "no-store",
+    })
+      .then((data) => {
+        if (!ctrl.signal.aborted) {
+          if (!Array.isArray(data)) throw Error();
+          setReviews(data);
+          setState("");
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setState("Chưa tải được đánh giá.");
+      });
+    return () => ctrl.abort();
+  }, [b.vehicleId, retry]);
+  const mine = reviews.find((x) => String(x.bookingId) === b.id);
+  const others = reviews.filter((x) => String(x.bookingId) !== b.id);
+  const { db } = useStore();
+  const car = db.vehicles.find((v) => v.id === b.vehicleId);
+  const lines = [
+    "Xe: " + (car ? car.name + " · " + car.plate : b.vehicleId),
+    "Hình thức: " + (b.service === "driver" ? "Có tài xế" : "Tự lái"),
+    "Khách thuê: " + b.name,
+    "Nhận: " + dt(b.start),
+    "Trả: " + dt(b.end),
+    "Tiền xe: " + money(b.base),
+    "Dịch vụ và tài xế: " + money(b.addonTotal),
+    "Giảm giá: " + money(b.discount),
+    "Giá thuê: " + money(b.total),
+    "Cọc đã thu: " + money(b.paidDeposit ?? 0),
+    "Thu khi giao: " + money(b.paidBalance ?? 0),
+    "Phụ phí: " + money(b.paidExtra ?? 0),
+    "Hoàn: " + money(b.paidRefund ?? 0),
+    ...(b.invoiceNo ? ["Tổng hóa đơn: " + money(b.invoiceTotal ?? b.total)] : []),
+    "Thực thu: " + money(netRental(b)),
+    "Chưa gồm phạt nguội sau chuyến.",
+  ];
+  function card(x: Review, title: string) {
+    return (
+      <article
+        key={x.bookingId}
+        style={{
+          background: "#f4f8ff",
+          padding: 16,
+          borderRadius: 12,
+          margin: "14px 0",
+          overflowWrap: "anywhere",
+          whiteSpace: "pre-wrap",
+        }}
+      >
+        <b>
+          {title} · {x.rating}/5 ★
+        </b>
+        <p>{x.comment}</p>
+        {x.images
+          ?.filter((url) => url.startsWith("https://"))
+          .map((url, i) => (
+            <a key={i} target="_blank" rel="noopener noreferrer" href={url}>
+              <img width="80" loading="lazy" src={url} alt="Ảnh chuyến đi" />
+            </a>
+          ))}
+        {x.managerReply && (
+          <p>
+            <b>Chi nhánh</b> · {x.managerReply}
+          </p>
+        )}
+      </article>
+    );
+  }
+  return (
+    <Modal title={"Đơn thuê #" + b.id} onClose={close}>
+      <h3>{b.invoiceNo ? "Hóa đơn " + b.invoiceNo : "Chi tiết thanh toán"}</h3>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,230px),1fr))",
+          gap: 10,
+          background: "#f4f8ff",
+          padding: 16,
+          borderRadius: 12,
+          margin: "14px 0",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {lines.map((x) => (
+          <span key={x}>{x}</span>
+        ))}
+      </div>
+      {b.invoiceNo ? (
+        <Button
+          onClick={() =>
+            downloadText(
+              "hoa-don-" + b.id + ".docx",
+              ["TN DRIVE · HÓA ĐƠN THUÊ XE " + b.invoiceNo, "Đơn #" + b.id, ...lines].join("\n"),
+            )
+          }
+        >
+          Tải hóa đơn Word
+        </Button>
+      ) : (
+        <p>
+          {b.status === "completed"
+            ? "Chi nhánh chưa phát hành hóa đơn."
+            : "Hóa đơn được phát hành sau khi hoàn tất chuyến."}
+        </p>
+      )}
+      {b.status === "completed" && (
+        <>
+          <h3>Đánh giá của bạn</h3>
+          {mine ? (
+            card(mine, "Bạn")
+          ) : b.reviewId ? (
+            <p>
+              {b.rating}/5 ★ · {b.reviewComment}
+              <br />
+              {b.managerReply}
+            </p>
+          ) : (
+            <Link className="btn" href={"/customer/danh-gia?don=" + b.id}>
+              Viết đánh giá
+            </Link>
+          )}
+        </>
+      )}
+      <h3>Đánh giá khác về xe này</h3>
+      {state ? (
+        <p>
+          {state}{" "}
+          {state.startsWith("Chưa") && (
+            <Button secondary onClick={() => refresh((x) => x + 1)}>
+              Thử lại
+            </Button>
+          )}
+        </p>
+      ) : others.length ? (
+        others.map((x) => card(x, x.customerName))
+      ) : (
+        <p>Chưa có đánh giá khác.</p>
+      )}
+    </Modal>
   );
 }

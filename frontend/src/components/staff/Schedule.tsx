@@ -10,7 +10,7 @@ import { mergeStaffApiBookings } from "./KycReview";
 export function StaffSchedule() {
   const { db, branchId, bookings, session, mutate } = useScope("staff");
   const { authHeader } = useStore();
-  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
+  const [day, setDay] = useState(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }));
   const currentStaff = session?.role === "staff" ? session.personId : "s1";
 
   useEffect(() => {
@@ -46,9 +46,14 @@ export function StaffSchedule() {
   }, [authHeader, branchId]);
 
   const shifts = db.shifts.filter(
-    (s) => s.branchId === branchId && (session?.role === "staff" ? s.personId === session.personId : true)
+    (s) => s.branchId === branchId && (session?.role === "staff" ? s.personId === session.personId : true),
   );
-  const dayBookings = bookings.filter((b) => b.status !== "cancelled" && b.start.slice(0, 10) === day);
+  const dayBookings = bookings.filter(
+    (b) =>
+      (b.assignedStaffId === currentStaff || b.assignedDriverId === currentStaff) &&
+      b.status !== "cancelled" &&
+      new Date(b.start).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) === day,
+  );
 
   return (
     <>
@@ -72,11 +77,12 @@ export function StaffSchedule() {
       </Panel>
       <Panel title={`Lịch giao nhận xe ngày ${day}`}>
         <DataTable
-          headers={["Mã đơn", "Xe / biển số", "Khách hàng", "Giờ hẹn", "Trạng thái"]}
+          headers={["Mã đơn", "Nhiệm vụ", "Xe / biển số", "Khách hàng", "Giờ hẹn", "Trạng thái"]}
           rows={dayBookings
             .sort((a, b) => a.start.localeCompare(b.start))
             .map((b) => [
               `#${b.id}`,
+              b.assignedDriverId === currentStaff ? "Tài xế" : "Giao nhận",
               db.vehicles.find((v) => v.id === b.vehicleId)?.plate || "",
               b.name,
               dt(b.start),

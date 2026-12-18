@@ -52,64 +52,24 @@ export function PublicHome() {
 
   const banner = db.banner;
   const activeBranches = useMemo(() => db.branches.filter((b) => b.active), [db.branches]);
-  const readyVehicles = useMemo(
-    () => (publicVehicles || []).filter((v) => v.status === "ready"),
-    [publicVehicles]
-  );
+  const readyVehicles = useMemo(() => (publicVehicles || []).filter((v) => v.status === "ready"), [publicVehicles]);
   const featuredCars = readyVehicles.slice(0, 6);
 
-  // Kết hợp mã voucher thật từ hệ thống (nếu có) với gói ưu đãi mặc định
-  const promos: PromoItem[] = useMemo(() => {
-    const rawVouchers =
-      (
-        db as unknown as {
-          vouchers?: Array<{
-            code?: string;
-            label?: string;
-            description?: string;
-            active?: boolean;
-          }>;
-        }
-      ).vouchers || [];
-    const activeVouchers = rawVouchers.filter((v) => v && v.code && v.active !== false);
-    const defaults: PromoItem[] = [
-      {
-        code: "TNDWELCOME",
-        badge: "ƯU ĐÃI KHÁCH MỚI",
-        title: "Giảm ngay 100.000đ cho chuyến đầu tiên",
-        desc: "Áp dụng khi đặt xe tự lái hoặc có tài xế trực tuyến trên hệ thống TN DRIVE.",
-        theme: "emerald",
-      },
-      {
-        code: "BINTAN50",
-        badge: "ĐẶT XE CUỐI TUẦN",
-        title: "Ưu đãi 50.000đ tại chi nhánh Bình Tân",
-        desc: "Nhận xe nhanh tại bãi, miễn phí kiểm tra và vệ sinh nội thất trước chuyến đi.",
-        theme: "blue",
-      },
-      {
-        code: "TNDRIVEVIP",
-        badge: "THUÊ DÀI NGÀY",
-        title: "Tiết kiệm chi phí cho hành trình từ 3 ngày",
-        desc: "Tự do vi vu liên tỉnh với dòng xe SUV, MPV 7 chỗ đời mới tiết kiệm nhiên liệu.",
-        theme: "amber",
-      },
-    ];
-
-    if (!activeVouchers.length) return defaults;
-    const themes: Array<"emerald" | "blue" | "amber"> = ["emerald", "blue", "amber"];
-    const mapped = activeVouchers.slice(0, 3).map((v, idx) => ({
-      code: String(v.code),
-      badge: "MÃ GIẢM GIÁ ĐANG MỞ",
-      title: v.label || `Nhập mã ${v.code} nhận ưu đãi trực tiếp`,
-      desc: v.description || "Áp dụng trực tiếp tại bước thanh toán tiền cọc 30% trên TN DRIVE.",
-      theme: themes[idx % themes.length],
+  const promos: PromoItem[] = db.vouchers
+    .filter(
+      (v) => v.active && v.used < v.quota && Date.parse(v.start) <= Date.now() && Date.parse(v.end) >= Date.now(),
+    )
+    .map((v, i) => ({
+      code: v.code,
+      badge:
+        v.scope === "global"
+          ? "TOÀN HỆ THỐNG"
+          : db.branches.find((b) => b.id === v.branchId)?.name || "THEO CHI NHÁNH",
+      title: "Giảm " + (v.type === "percent" ? v.value + "%" : v.value.toLocaleString("vi-VN") + " ₫"),
+      desc:
+        "Đơn từ " + v.minSpend.toLocaleString("vi-VN") + " ₫ · Hết hạn " + new Date(v.end).toLocaleString("vi-VN"),
+      theme: (["emerald", "blue", "amber"] as const)[i % 3],
     }));
-    while (mapped.length < 3) {
-      mapped.push(defaults[mapped.length]);
-    }
-    return mapped;
-  }, [db]);
 
   useEffect(() => {
     if (!activeBranches.some((b) => b.id === branch)) {
@@ -121,6 +81,7 @@ export function PublicHome() {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(code).catch(() => {});
     }
+    sessionStorage.setItem("tn-promo", code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode((prev) => (prev === code ? "" : prev)), 2000);
   }
@@ -154,12 +115,11 @@ export function PublicHome() {
     }
 
     router.push(
-      `/customer/tim-xe?branch=${encodeURIComponent(branch)}&start=${encodeURIComponent(start.slice(0, 16))}&end=${encodeURIComponent(end.slice(0, 16))}`
+      `/customer/tim-xe?branch=${encodeURIComponent(branch)}&start=${encodeURIComponent(start.slice(0, 16))}&end=${encodeURIComponent(end.slice(0, 16))}`,
     );
   }
 
-  const heroImageUrl =
-    banner.enabled && banner.image?.trim() ? banner.image.trim() : HERO_FALLBACK_IMG;
+  const heroImageUrl = banner.enabled && banner.image?.trim() ? banner.image.trim() : HERO_FALLBACK_IMG;
 
   return (
     <div className="tnd-landing">
@@ -275,7 +235,7 @@ export function PublicHome() {
       <section className="container tnd-section">
         <div className="tnd-center-head">
           <h2>Chương Trình Khuyến Mãi</h2>
-          <p>Nhận nhiều ưu đãi hấp dẫn từ TN DRIVE</p>
+          <p>{promos.length ? "Nhận mã để tự điền khi đặt xe trong thẻ này." : "Hiện chưa có mã khả dụng."}</p>
         </div>
         <div className="tnd-promo-grid">
           {promos.map((p) => (
@@ -290,18 +250,14 @@ export function PublicHome() {
                   <small>NHẬP MÃ</small>
                   <b>{p.code}</b>
                 </div>
-                <button
-                  type="button"
-                  className="tnd-promo-copy"
-                  onClick={() => copyPromo(p.code)}
-                >
+                <button type="button" className="tnd-promo-copy" onClick={() => copyPromo(p.code)}>
                   {copiedCode === p.code ? (
                     <>
-                      <Check size={15} /> Đã chép
+                      <Check size={15} /> Đã nhận
                     </>
                   ) : (
                     <>
-                      <Copy size={15} /> Sao chép
+                      <Copy size={15} /> Nhận mã
                     </>
                   )}
                 </button>
@@ -359,8 +315,8 @@ export function PublicHome() {
             <span className="tnd-shield-tag">BẢO HIỂM THUÊ XE · AN TÂM HÀNH TRÌNH</span>
             <h3>Bảo hiểm vật chất xe & Bảo hiểm người ngồi trên xe</h3>
             <p>
-              Mọi chuyến đi trên TN DRIVE đều được lập biên bản bàn giao rõ ràng bằng hình ảnh,
-              hỗ trợ xử lý sự cố 24/7 và bảo vệ quyền lợi minh bạch cho khách hàng.
+              Mọi chuyến đi trên TN DRIVE đều được lập biên bản bàn giao rõ ràng bằng hình ảnh, hỗ trợ xử lý sự cố
+              24/7 và bảo vệ quyền lợi minh bạch cho khách hàng.
             </p>
             <Link href="/customer/tim-xe" className="tnd-shield-link">
               Khám phá xe có bảo hiểm <ArrowRight size={16} />
@@ -442,7 +398,7 @@ export function PublicHome() {
             {
               icon: <Clock size={32} />,
               title: "An tâm đặt xe",
-              desc: "Hệ thống giữ xe tự động 10 phút giúp bạn chủ động hoàn tất thanh toán cọc mà không lo trùng lịch.",
+              desc: "Hệ thống giữ xe trong thời hạn hiển thị trên đơn giúp bạn chủ động hoàn tất thanh toán cọc mà không lo trùng lịch.",
             },
             {
               icon: <FileCheck2 size={32} />,
@@ -452,7 +408,7 @@ export function PublicHome() {
             {
               icon: <Wallet size={32} />,
               title: "Thanh toán dễ dàng",
-              desc: "Đặt cọc trước 30% qua MoMo, VNPay hoặc chuyển khoản; thanh toán 70% còn lại khi nhận xe.",
+              desc: "Đặt cọc qua MoMo hoặc VNPay và thanh toán phần còn lại khi nhận xe.",
             },
             {
               icon: <KeyRound size={32} />,
@@ -533,7 +489,7 @@ export function PublicHome() {
               step: "02",
               icon: <KeyRound size={34} />,
               title: "Nhận xe tại chi nhánh",
-              desc: "Duyệt KYC, thanh toán 70% còn lại và ký biên bản giao xe.",
+              desc: "Duyệt KYC, thanh toán phần còn lại và ký biên bản giao xe.",
             },
             {
               step: "03",

@@ -79,7 +79,9 @@ export function ReviewTrip() {
               reviewId: r.rating != null ? `RV-${id}` : old?.reviewId,
             };
           });
-          const localOnly = prev.bookings.filter((b) => !apiBookings.some((a) => a.id === b.id));
+          const localOnly = prev.bookings.filter(
+            (b) => b.personId !== session.personId && !apiBookings.some((a) => a.id === b.id),
+          );
           return { ...prev, vehicles: nextVehicles, bookings: [...apiBookings, ...localOnly] };
         });
       })
@@ -87,9 +89,9 @@ export function ReviewTrip() {
   }, [authHeader, session?.personId]);
 
   const eligible = db.bookings.filter(
-    (b) => b.personId === session?.personId && b.status === "completed" && !b.reviewId
+    (b) => b.personId === session?.personId && b.status === "completed" && !b.reviewId,
   );
-  const b = eligible.find((b) => b.id === bookingId) || eligible[0];
+  const b = bookingId ? eligible.find((b) => b.id === bookingId) : eligible[0];
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -101,6 +103,10 @@ export function ReviewTrip() {
     const f = new FormData(e.currentTarget),
       comment = String(f.get("comment") || "").trim();
     const attachments = f.getAll("images").filter((x) => x instanceof File && x.size > 0) as File[];
+    if (comment.length > 1000) {
+      setFormError("Đánh giá tối đa 1.000 ký tự.");
+      return;
+    }
     if (!comment) {
       setFormError("Vui lòng nhập nội dung đánh giá.");
       return;
@@ -169,10 +175,7 @@ export function ReviewTrip() {
       <div className="content-grid">
         <Panel title="Gửi đánh giá">
           {!b ? (
-            <Empty
-              title="Chưa có chuyến đi đủ điều kiện"
-              desc="Hoàn thành thủ tục trả xe trước khi đánh giá."
-            />
+            <Empty title="Chưa có chuyến đi đủ điều kiện" desc="Hoàn thành thủ tục trả xe trước khi đánh giá." />
           ) : (
             <>
               {formError && <Notice type="error">{formError}</Notice>}

@@ -1,4 +1,5 @@
 "use client";
+import { askReason, inform } from "../shared/dialog";
 import { useState, useMemo, type FormEvent } from "react";
 import { tnDriveApi } from "@/lib/api";
 import { useStore } from "../shared/Store";
@@ -28,9 +29,10 @@ function roleLabel(role: string): string {
 }
 
 export function StaffAccounts() {
-  const { db, mutate, toast } = useScope("admin");
+  const { db, mutate, toast, command } = useScope("admin");
   const { authHeader } = useStore();
 
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Person | null>(null);
   const [lockingTarget, setLockingTarget] = useState<Person | null>(null);
@@ -38,14 +40,11 @@ export function StaffAccounts() {
   const [revealed, setRevealed] = useState<{ name: string; password: string } | null>(null);
   const [revealBusy, setRevealBusy] = useState(false);
 
-  const activeStaff = useMemo(
-    () => db.people.filter((p) => p.role !== "customer" && p.active),
-    [db.people]
-  );
+  const activeStaff = useMemo(() => db.people.filter((p) => p.role !== "customer" && p.active), [db.people]);
 
   const lockedStaff = useMemo(
     () => db.people.filter((p) => p.role !== "customer" && !p.active) as StaffPerson[],
-    [db.people]
+    [db.people],
   );
 
   async function reveal(p: Person) {
@@ -79,7 +78,7 @@ export function StaffAccounts() {
       return;
     }
     const password = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) =>
-        x.toString(16).padStart(2, "0")
+        x.toString(16).padStart(2, "0"),
       ).join(""),
       person: Person = {
         id: makeId("ACC"),
@@ -94,13 +93,7 @@ export function StaffAccounts() {
       };
     if (!(await mutate((d) => ({ ...d, people: [person, ...d.people] })))) return;
     toast("Đã cấp tài khoản nội bộ.");
-    alert(
-      "MẬT KHẨU TẠM CỦA " +
-        name +
-        ": " +
-        password +
-        "\nGửi riêng cho nhân sự và yêu cầu đổi mật khẩu."
-    );
+    await inform("MẬT KHẨU TẠM CỦA " + name + ": " + password + "\nGửi riêng cho nhân sự và yêu cầu đổi mật khẩu.");
     form.reset();
     setCreateOpen(false);
   }
@@ -121,9 +114,7 @@ export function StaffAccounts() {
 
     const ok = await mutate((d) => ({
       ...d,
-      people: d.people.map((x) =>
-        x.id === lockingTarget.id ? { ...x, active: false, lockReason: reason } : x
-      ),
+      people: d.people.map((x) => (x.id === lockingTarget.id ? { ...x, active: false, lockReason: reason } : x)),
     }));
 
     if (ok) {
@@ -138,9 +129,7 @@ export function StaffAccounts() {
 
     const ok = await mutate((d) => ({
       ...d,
-      people: d.people.map((x) =>
-        x.id === unlockingTarget.id ? { ...x, active: true, lockReason: "" } : x
-      ),
+      people: d.people.map((x) => (x.id === unlockingTarget.id ? { ...x, active: true, lockReason: "" } : x)),
     }));
 
     if (ok) {
@@ -168,6 +157,37 @@ export function StaffAccounts() {
 
   return (
     <>
+      <Button secondary onClick={() => setArchiveOpen(!archiveOpen)}>
+        {archiveOpen ? "Đóng kho" : "Xem tài khoản khóa vĩnh viễn"} ({db.archive?.length || 0})
+      </Button>
+      {archiveOpen && (
+        <Panel title="Hồ sơ khóa vĩnh viễn">
+          <DataTable
+            headers={[
+              "Mã",
+              "Họ tên",
+              "Điện thoại",
+              "Vai trò",
+              "Chi nhánh",
+              "Lý do tạm khóa",
+              "Lý do vĩnh viễn",
+              "Ngày khóa",
+              "Admin",
+            ]}
+            rows={(db.archive || []).map((x) => [
+              String(x.account_id),
+              x.full_name,
+              x.phone,
+              x.account_role,
+              x.branch_name || "—",
+              x.temporary_reason || "—",
+              x.reason,
+              new Date(x.locked_at).toLocaleString("vi-VN"),
+              String(x.locked_by),
+            ])}
+          />
+        </Panel>
+      )}
       <Panel
         title={`Tài khoản nội bộ đang hoạt động (${activeStaff.length})`}
         subtitle="Admin chỉ xem được mật khẩu cấp ban đầu nếu nhân sự chưa đổi. Mật khẩu cá nhân không thể xem lại."
@@ -199,15 +219,7 @@ export function StaffAccounts() {
       >
         <DataTable
           unit="nhân sự"
-          headers={[
-            "Nhân sự",
-            "SĐT",
-            "Vai trò",
-            "Chi nhánh",
-            "Trạng thái",
-            "Mật khẩu cấp ban đầu",
-            "Thao tác",
-          ]}
+          headers={["Nhân sự", "SĐT", "Vai trò", "Chi nhánh", "Trạng thái", "Mật khẩu cấp ban đầu", "Thao tác"]}
           rows={activeStaff.map((p) => [
             <b key={p.id}>{p.name}</b>,
             p.phone,
@@ -249,32 +261,31 @@ export function StaffAccounts() {
       >
         <DataTable
           unit="nhân sự"
-          headers={[
-            "Nhân sự",
-            "SĐT",
-            "Vai trò",
-            "Chi nhánh",
-            "GPLX",
-            "Lý do khóa",
-            "Trạng thái",
-            "Thao tác",
-          ]}
+          headers={["Nhân sự", "SĐT", "Vai trò", "Chi nhánh", "GPLX", "Lý do khóa", "Trạng thái", "Thao tác"]}
           rows={lockedStaff.map((p) => [
             <b key={p.id}>{p.name}</b>,
             p.phone,
             roleLabel(p.role),
             db.branches.find((b) => b.id === p.branchId)?.name || "—",
             p.licenseClass || "—",
-            <span key={p.id}>{p.lockReason || "Đã khóa tạm"}</span>,
+            <span key={p.id}>{p.lockReason || "Chưa lưu lý do"}</span>,
             <Pill key={p.id} tone="red">
               Tạm khóa
             </Pill>,
             <div key={p.id} className="row-actions">
-              <ActionIcon
-                action="unlock"
-                label="Gỡ khóa tài khoản"
-                onClick={() => setUnlockingTarget(p)}
-              />
+              <ActionIcon action="unlock" label="Gỡ khóa tài khoản" onClick={() => setUnlockingTarget(p)} />
+              <Button
+                secondary
+                onClick={async () => {
+                  const reason = await askReason(
+                    "Khóa vĩnh viễn " + p.name + "? Không thể mở lại. Nhập lý do để lưu hồ sơ.",
+                  );
+                  if (reason && (await command?.("employee-archive", { id: p.id, reason })))
+                    toast("Đã lưu hồ sơ khóa vĩnh viễn.");
+                }}
+              >
+                Khóa vĩnh viễn
+              </Button>
             </div>,
           ])}
         />
@@ -334,10 +345,7 @@ export function StaffAccounts() {
       )}
 
       {unlockingTarget && (
-        <Modal
-          title={"Gỡ khóa tài khoản: " + unlockingTarget.name}
-          onClose={() => setUnlockingTarget(null)}
-        >
+        <Modal title={"Gỡ khóa tài khoản: " + unlockingTarget.name} onClose={() => setUnlockingTarget(null)}>
           <form onSubmit={confirmUnlock} className="form-grid">
             <Notice>
               Khôi phục quyền đăng nhập cho <b>{unlockingTarget.phone}</b>.

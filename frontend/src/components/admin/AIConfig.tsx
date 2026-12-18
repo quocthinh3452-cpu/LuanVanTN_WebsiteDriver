@@ -12,15 +12,17 @@ type GuestTopic = { question: string; answer: string };
 const DEFAULT_GUEST_TOPICS: GuestTopic[] = [
   {
     question: "Bảng giá xe 5 chỗ và 7 chỗ hiện có?",
-    answer: "TN DRIVE có các dòng xe 5 chỗ và 7 chỗ đời mới. Vào mục 'Tìm xe' để xem giá chi tiết từng xe theo ngày.",
+    answer:
+      "TN DRIVE có các dòng xe 5 chỗ và 7 chỗ đời mới. Vào mục 'Tìm xe' để xem giá chi tiết từng xe theo ngày.",
   },
   {
     question: "Đặt cọc bao nhiêu phần trăm khi thuê xe?",
-    answer: "Khách hàng thanh toán trước 30% tiền cọc để giữ chỗ, 70% còn lại thanh toán khi nhận xe tại chi nhánh.",
+    answer: "Khách hàng thanh toán trước tiền cọc để giữ chỗ, phần còn lại thanh toán khi nhận xe tại chi nhánh.",
   },
   {
     question: "Cần chuẩn bị giấy tờ gì để thuê xe?",
-    answer: "Bạn cần CCCD (12 số) và GPLX còn hiệu lực, tải lên mục Hồ sơ & KYC để chi nhánh duyệt trước khi nhận xe.",
+    answer:
+      "Bạn cần CCCD (12 số) và GPLX còn hiệu lực, tải lên mục Hồ sơ & KYC để chi nhánh duyệt trước khi nhận xe.",
   },
 ];
 
@@ -127,7 +129,14 @@ export function AIConfig() {
               />
 
               <div style={{ margin: "14px 0" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 8,
+                  }}
+                >
                   <b style={{ fontSize: 13, color: "#243c58" }}>
                     Câu trò chuyện cơ bản cho khách vãng lai ({topics.length})
                   </b>
@@ -229,12 +238,12 @@ export function AIConfig() {
           </Pill>
         </div>
         <Notice>
-          <b>Khách vãng lai (chưa đăng nhập):</b> Chỉ sử dụng các câu hỏi cơ bản lấy từ Backend (bảng giá, chi nhánh,
-          thủ tục). Nếu hỏi chuyên sâu, hệ thống yêu cầu đăng nhập.
+          <b>Khách vãng lai (chưa đăng nhập):</b> Chỉ sử dụng các câu hỏi cơ bản lấy từ Backend (bảng giá, chi
+          nhánh, thủ tục). Nếu hỏi chuyên sâu, hệ thống yêu cầu đăng nhập.
         </Notice>
         <Notice type="success">
-          <b>Khách đã đăng nhập:</b> Kết nối trực tiếp model <b>{activeModel}</b> kèm dữ liệu hồ sơ KYC, đơn thuê, xe
-          trống và voucher thực tế.
+          <b>Khách đã đăng nhập:</b> Kết nối trực tiếp model <b>{activeModel}</b> kèm dữ liệu hồ sơ KYC, đơn thuê,
+          xe trống và voucher thực tế.
         </Notice>
       </Panel>
     </div>

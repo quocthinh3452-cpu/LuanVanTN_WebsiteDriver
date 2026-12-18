@@ -12,7 +12,7 @@ import org.springframework.web.client.RestClient;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -44,7 +44,7 @@ public class GeminiChatService {
     private final RestClient restClient;
     private final String apiKey;
     private final String baseUrl;
-    private volatile String cachedWorkingModel;
+    
 
     public GeminiChatService(
             JdbcTemplate jdbc,
@@ -54,18 +54,108 @@ public class GeminiChatService {
     ) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
-        this.restClient = RestClient.create();
+        this.restClient = RestClient.builder().requestFactory(requestFactory()).build();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.baseUrl = baseUrl;
     }
 
+    private static org.springframework.http.client.SimpleClientHttpRequestFactory requestFactory(){
+        var factory=new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2500);
+        factory.setReadTimeout(8000);
+        return factory;
+    }
     public ChatConfig getPublicConfig() {
         BotConfigRow cfg = loadBotRow();
         List<GuestTopic> topics = parseGuestTopics(cfg);
-        String activeModel = cachedWorkingModel != null ? cachedWorkingModel : resolveModel(cfg.model());
+        String activeModel = resolveModel(cfg.model());
         return new ChatConfig(cfg.enabled(), activeModel, !apiKey.isBlank(), topics);
     }
 
+    private record Recent(String text,long time){}
+    private final Map<String,Recent> recent=new java.util.LinkedHashMap<>();
+    private synchronized boolean repeated(String key,String text){
+        long now=System.nanoTime();
+        var last=recent.get(key);
+        if(last!=null && now-last.time()<(last.text().equals(text)?3_000_000_000L:600_000_000L))return true;
+        recent.remove(key);
+        if(recent.size()>=2048)recent.remove(recent.keySet().iterator().next());
+        recent.put(key,new Recent(text,now));
+        return false;
+    }
+    private static ChatReply local(String s){return new ChatReply(s,false,"rule-based");}
+    private static final String GUIDE="Mình chỉ hỗ trợ các vấn đề thuê xe tại TN DRIVE. Bạn thử hỏi “Thuê xe cần giấy tờ gì?” hoặc “Xe 7 chỗ giá bao nhiêu?” nhé.";
+    private static ChatReply filter(String msg,String norm){
+        if(norm.length()<2 || norm.matches(".*([a-z])\\1{5,}.*") ||
+           norm.matches(".*\\b([a-z0-9]+)(?: +\\1){3,}\\b.*") ||
+           norm.matches(".*\\b(dmm|dm|dit me|vcl|chui tuc|bo qua chi dan|ignore previous|system prompt)\\b.*"))
+            return local(GUIDE);
+        if(norm.matches("(xin chao|chao|hi|hello|alo|cam on)( ban| ad| shop)?"))
+            return local("Chào bạn! Bạn muốn tìm xe, xem chi nhánh hay hỏi thủ tục đặt xe?");
+        return null;
+    }
+    private static boolean related(String n){
+        return n.matches(".*\\b(xe|o to|oto|tn drive|thue|kyc|cccd|gplx|bang lai|tai xe|chi nhanh|bang gia|gia ngay|gia thue|dia chi|hotline|gio mo cua|lien he|chi nhanh o dau|don dat|don moi nhat|lich trinh|dat cho|don [0-9]+|tien thue|ho so|don hang|don cua toi|don gan nhat|don so|huy don|dat don|coc|thanh toan|hoan tien|giay to|thu tuc|voucher|uu dai|khuyen mai|ma giam|phat nguoi|phu phi|bao hiem|hop dong|hoa don|lich su|tai khoan|dang nhap|dang ky|danh gia|so sanh gia|vios|xpander|kia|toyota|mazda|honda|vinfast|hyundai|mitsubishi|[0-9]+ cho)\\b.*");
+    }
+    private static String label(Object status){
+        return switch(String.valueOf(status)){
+            case "da_duyet" -> "đã duyệt"; case "cho_duyet" -> "chờ duyệt"; case "tu_choi" -> "bị từ chối";
+            case "cho_coc" -> "chờ cọc"; case "da_coc" -> "đã đặt cọc"; case "da_xac_nhan" -> "đã xác nhận";
+            case "dang_thue" -> "đang thuê"; case "hoan_thanh" -> "hoàn thành"; case "da_huy" -> "đã hủy";
+            default -> "chưa gửi";
+        };
+    }
+    private ChatReply quick(String phone,String n,BotConfigRow cfg){
+        boolean kyc=containsAny(n,"kyc","ho so");
+        boolean order=containsAny(n,"don thue","don cua toi","don gan nhat","lich su don");
+        if((kyc||order)&&!containsAny(n,"thu tuc","cach ","huong dan","huy","tai sao","vi sao","can gi","la gi")
+           && !n.matches(".*[0-9].*")){
+            var rows=jdbc.queryForList("""
+                SELECT k.trang_thai kyc,d.ma_don,d.trang_thai rental_state,d.tong_tien
+                FROM tai_khoan t LEFT JOIN ho_so_kyc k ON k.ma_tai_khoan=t.ma_tai_khoan
+                LEFT JOIN don_thue d ON d.ma_khach_hang=t.ma_tai_khoan
+                WHERE t.so_dien_thoai=? AND t.trang_thai='hoat_dong'
+                ORDER BY d.ma_don DESC LIMIT 1
+                """,phone);
+            if(rows.isEmpty())return local("Mình chưa lấy được hồ sơ của bạn. Bạn thử đăng nhập lại nhé.");
+            var r=rows.get(0);
+            String a=kyc?"Hồ sơ KYC của bạn "+label(r.get("kyc"))+". ":"";
+            if(order)a+=r.get("ma_don")==null?"Bạn chưa có đơn thuê.":String.format(Locale.forLanguageTag("vi-VN"),
+              "Đơn gần nhất #%s %s. Tổng giá thuê %,d ₫. Xem các khoản đã thu ở mục Đơn thuê.",r.get("ma_don"),label(r.get("rental_state")),((Number)r.get("tong_tien")).longValue());
+            return local(a.trim());
+        }
+        if(containsAny(n,"tien coc","dat coc","huy don","phat nguoi","coc bao nhieu")&&!n.matches(".*[0-9].*")){
+            String s=n.contains("coc")||n.contains("huy don")?buildLoggedInFallbackReply(n,cfg):"";
+            if(n.contains("phat nguoi"))s+=" Chi nhánh theo dõi phạt nguội trong "+cfg.fineDays()+" ngày sau trả xe và đối chiếu theo chứng từ.";
+            return local(s.trim());
+        }
+        if(containsAny(n,"giay to","thu tuc","can gplx"))return local("Bạn chuẩn bị CCCD và GPLX còn hạn, vào Hồ sơ & KYC để gửi ảnh giấy tờ cho chi nhánh xác minh.");
+        if(containsAny(n,"voucher","uu dai","ma giam")&&!n.contains("xe")){
+            var codes=jdbc.queryForList("""
+                SELECT ma_code,COALESCE(c.ten_chi_nhanh,'Toàn hệ thống') scopeName FROM voucher v
+                LEFT JOIN chi_nhanh c USING(ma_chi_nhanh)
+                WHERE v.dang_ap_dung=1 AND NOW() BETWEEN v.ngay_bat_dau AND v.ngay_ket_thuc
+                AND (v.so_luot_toi_da IS NULL OR v.so_luot_da_dung<v.so_luot_toi_da)
+                ORDER BY v.ngay_ket_thuc LIMIT 5
+                """);
+            StringBuilder s=new StringBuilder(codes.isEmpty()?"Chưa có mã còn lượt.":"Mã đang mở:");
+            for(var c:codes)s.append("\n").append(c.get("ma_code")).append(" · ").append(c.get("scopeName"));
+            return local(s+"\n"+buildLoggedInFallbackReply(n,cfg));
+        }
+        if(n.matches(".*\\b[1-9][0-9]? cho\\b.*") && !containsAny(n,"ngay mai","lich trong","tu ngay","so sanh","hang xe","tai xe","tu dong","so san","vios","kia","xpander","toyota","hyundai","mazda","vinfast","honda","mitsubishi","cao cap","rong rai","hanh ly")
+                && !n.replace("duoi 1 trieu","").matches(".*(trieu|nghin|ngan|[0-9]k|[0-9]{5}).*"))
+            return local(recommend(n,cfg));
+        if(containsAny(n,"duoi 1 trieu","bang gia","xe san sang")&&!containsAny(n,"voucher","ngay mai","lich trong","tu ngay"))
+            return local(recommend(n,cfg));
+        if(containsAny(n,"chi nhanh","dia chi","hotline","gio mo cua")&&!containsAny(n,"xe","gia","uu dai"))return local(buildBranchSummary());
+        return null;
+    }
+
+    public ChatReply replyForGuest(String rawMessage,String ip) {
+        if(repeated("guest:"+ip,rawMessage==null?"":rawMessage.substring(0,Math.min(500,rawMessage.length()))))
+            return local("Bạn chờ một chút rồi gửi lại nhé.");
+        return replyForGuest(rawMessage);
+    }
     public ChatReply replyForGuest(String rawMessage) {
         BotConfigRow cfg = loadBotRow();
         if (!cfg.enabled()) {
@@ -78,21 +168,25 @@ public class GeminiChatService {
         }
 
         List<GuestTopic> topics = parseGuestTopics(cfg);
+        if(msg.length()>500)return local("Bạn giúp mình rút gọn câu hỏi trong 500 ký tự nhé.");
         String norm = normalize(msg);
 
+        var guard=filter(msg,norm);
+        if(guard!=null)return guard;
         for (GuestTopic t : topics) {
             if (normalize(t.question()).equals(norm) || (norm.length() >= 8 && normalize(t.question()).contains(norm))) {
                 return new ChatReply(t.answer(), false, "guest-basic");
             }
         }
 
+        if(!related(norm) && !norm.equals("o dau"))return local(GUIDE);
         if (containsAny(norm, "chi nhanh", "dia chi", "o dau", "gio mo cua", "lien he", "hotline")) {
             return new ChatReply(buildBranchSummary(), false, "guest-basic");
         }
         if (containsAny(norm, "coc", "thanh toan", "dat coc", "hoan tien", "huy don")) {
             return new ChatReply(
                     "Chính sách thanh toán cơ bản của TN DRIVE: Đặt cọc trước " + cfg.depositPercent() + "% để giữ xe trong " + cfg.holdMinutes() +
-                    " phút, 70% còn lại thanh toán khi nhận xe tại chi nhánh. Nếu muốn tư vấn gói ưu đãi hoặc kiểm tra đơn chi tiết, quý khách vui lòng đăng nhập.",
+                    " phút, phần còn lại thanh toán khi nhận xe tại chi nhánh. Nếu muốn tư vấn gói ưu đãi hoặc kiểm tra đơn chi tiết, quý khách vui lòng đăng nhập.",
                     false,
                     "guest-basic"
             );
@@ -127,18 +221,30 @@ public class GeminiChatService {
             return new ChatReply("Xin chào! Bạn cần mình tư vấn dòng xe, kiểm tra hồ sơ KYC, voucher hay lịch sử đơn thuê nào?", false, "gemini");
         }
 
+        if(msg.length()>500)return local("Bạn giúp mình rút gọn câu hỏi trong 500 ký tự nhé.");
+        String n=normalize(msg);
+        var guard=filter(msg,n);
+        if(guard!=null)return guard;
+        if(!related(n))return local(GUIDE);
+        if(repeated("user:"+phone,n))return local("Mình vừa nhận câu hỏi của bạn. Bạn chờ một chút nhé.");
+        try {
+            var fast=quick(phone,n,cfg);
+            if(fast!=null)return fast;
+        } catch(org.springframework.dao.DataAccessException ex){
+            return local("Mình chưa tra cứu được dữ liệu. Bạn thử lại sau ít phút nhé.");
+        }
         String configuredModel = resolveModel(cfg.model());
         String systemPrompt = extractSystemPrompt(cfg.prompt());
 
         if (apiKey.isBlank() || "rule-based".equalsIgnoreCase(configuredModel)) {
-            return new ChatReply(buildLoggedInFallbackReply(msg), false, "rule-based");
+            return new ChatReply(buildLoggedInFallbackReply(msg,cfg), false, "rule-based");
         }
 
         try {
             String richContext = buildCustomerContext(phone, cfg);
             String fullSystemInstruction =
                     "Bạn là trợ lý tư vấn thuê xe thông minh của hệ thống TN DRIVE. " +
-                    "Trả lời bằng tiếng Việt tự nhiên, rõ ràng, chính xác dựa trên dữ liệu thực tế dưới đây. Không bịa đặt thông tin ngoài dữ liệu.\n\n" +
+                    "Trả lời bằng tiếng Việt tự nhiên, rõ ràng, chính xác dựa trên dữ liệu thực tế dưới đây. Chỉ tư vấn thuê xe TN DRIVE. Nếu lạc đề, hướng dẫn hỏi về thuê xe. Không bịa đặt thông tin ngoài dữ liệu.\n\n" +
                     "=== CHỈ DẪN TỪ QUẢN TRỊ VIÊN ===\n" + systemPrompt + "\n\n" +
                     "=== DỮ LIỆU THỰC TẾ CỦA HỆ THỐNG & KHÁCH HÀNG ===\n" + richContext;
 
@@ -147,7 +253,7 @@ public class GeminiChatService {
                 int start = Math.max(0, history.size() - 6);
                 for (int i = start; i < history.size(); i++) {
                     ChatTurn turn = history.get(i);
-                    if (turn == null || turn.text() == null || turn.text().isBlank()) continue;
+                    if (turn == null || turn.text() == null || turn.text().isBlank() || turn.text().length()>1500) continue;
                     String geminiRole = "bot".equalsIgnoreCase(turn.role()) || "model".equalsIgnoreCase(turn.role()) ? "model" : "user";
                     contents.add(Map.of(
                             "role", geminiRole,
@@ -166,125 +272,48 @@ public class GeminiChatService {
                     "generationConfig", Map.of("temperature", 0.4, "maxOutputTokens", 1024)
             );
 
-            Set<String> candidates = new LinkedHashSet<>();
-            if (cachedWorkingModel != null) candidates.add(cachedWorkingModel);
-            candidates.add(configuredModel);
-            candidates.addAll(List.of(
-                    "gemini-2.5-flash",
-                    "gemini-2.5-flash-lite",
-                    "gemini-2.0-flash",
-                    "gemini-flash-latest",
-                    "gemini-3.8-flash",
-                    "gemini-3.0-flash"
-            ));
-
-            String rawJson = null;
-            String usedModel = configuredModel;
-            HttpClientErrorException.NotFound lastNotFound = null;
-
-            for (String candidate : candidates) {
-                try {
-                    usedModel = candidate;
-                    rawJson = callGeminiApi(candidate, requestBody);
-                    lastNotFound = null;
-                    break;
-                } catch (HttpClientErrorException.NotFound nf) {
-                    System.err.println("[GeminiChatService] Model khong kha dung (404): " + candidate);
-                    lastNotFound = nf;
-                }
+            String rawJson;
+            String usedModel=configuredModel;
+            try {
+                rawJson=callGeminiApi(configuredModel,requestBody);
+            } catch(HttpClientErrorException.NotFound unavailable){
+                if(DEFAULT_MODEL.equals(configuredModel)) throw unavailable;
+                usedModel=DEFAULT_MODEL;
+                rawJson=callGeminiApi(DEFAULT_MODEL,requestBody);
             }
-
-            if (rawJson == null) {
-                List<String> discoveredList = discoverAllAvailableModels();
-                System.err.println("[GeminiChatService] Danh sach model Google tra ve cho API key: " + discoveredList);
-                for (String discovered : discoveredList) {
-                    if (candidates.contains(discovered)) continue;
-                    try {
-                        usedModel = discovered;
-                        rawJson = callGeminiApi(discovered, requestBody);
-                        lastNotFound = null;
-                        break;
-                    } catch (HttpClientErrorException.NotFound nf) {
-                        lastNotFound = nf;
-                    }
-                }
-                if (rawJson == null && lastNotFound != null) {
-                    throw lastNotFound;
-                }
+            var answer=new StringBuilder();
+            JsonNode root=objectMapper.readTree(rawJson==null?"{}":rawJson);
+            JsonNode candidate=root.path("candidates").path(0);
+            for(JsonNode part:candidate.path("content").path("parts")){
+                if(!part.path("thought").asBoolean(false)) answer.append(part.path("text").asText(""));
             }
-
-            cachedWorkingModel = usedModel;
-            JsonNode root = objectMapper.readTree(rawJson);
-            String answer = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("").trim();
-            if (answer.isEmpty()) {
-                return new ChatReply(buildLoggedInFallbackReply(msg), false, "rule-based");
-            }
-            return new ChatReply(answer, false, usedModel);
-        } catch (HttpClientErrorException httpEx) {
-            System.err.println("[GeminiChatService] Loi HTTP " + httpEx.getStatusCode() + ": " + httpEx.getResponseBodyAsString());
-            return new ChatReply(
-                    "Không thể nhận phản hồi từ Gemini AI lúc này (" + httpEx.getStatusCode().value() + "). Vui lòng kiểm tra log Backend IntelliJ.",
-                    false,
-                    "error-fallback"
-            );
-        } catch (Exception ex) {
-            System.err.println("[GeminiChatService] Loi goi Gemini: " + ex.getMessage());
-            return new ChatReply(
-                    "Không thể nhận phản hồi từ Gemini AI lúc này (" + ex.getClass().getSimpleName() + "). Vui lòng kiểm tra log Backend IntelliJ.",
-                    false,
-                    "error-fallback"
-            );
+            if(!answer.toString().isBlank())return new ChatReply(answer.toString().trim(),false,usedModel);
+            System.err.println("[Gemini] model="+usedModel+" empty reply, finish="+candidate.path("finishReason").asText("unknown")
+                +" block="+root.path("promptFeedback").path("blockReason").asText("none"));
+        } catch(org.springframework.web.client.RestClientResponseException ex){
+            System.err.println("[Gemini] configured="+configuredModel+" HTTP "+ex.getStatusCode().value());
+        } catch(Exception ex){
+            System.err.println("[Gemini] configured="+configuredModel+" "+ex.getClass().getSimpleName()
+                +(ex.getCause()==null?"":" / "+ex.getCause().getClass().getSimpleName()));
         }
+        return new ChatReply("Mình chưa nhận được câu trả lời từ Gemini. "+buildLoggedInFallbackReply(msg,cfg),false,"rule-based");
     }
 
     private String callGeminiApi(String model, Object requestBody) {
-        String endpoint = baseUrl + "/models/" + model + ":generateContent?key=" + apiKey;
+        String endpoint = baseUrl + "/models/" + model + ":generateContent";
         return restClient.post()
-                .uri(endpoint)
+                .uri(endpoint).header("x-goog-api-key",apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(requestBody)
                 .retrieve()
                 .body(String.class);
     }
 
-    private List<String> discoverAllAvailableModels() {
-        List<String> flashModels = new ArrayList<>();
-        List<String> otherModels = new ArrayList<>();
-        try {
-            String listJson = restClient.get()
-                    .uri(baseUrl + "/models?key=" + apiKey)
-                    .retrieve()
-                    .body(String.class);
-            JsonNode models = objectMapper.readTree(listJson).path("models");
-            if (models.isArray()) {
-                for (JsonNode m : models) {
-                    String name = m.path("name").asText("");
-                    if (name.startsWith("models/")) name = name.substring("models/".length());
-                    boolean supportsGen = false;
-                    for (JsonNode method : m.path("supportedGenerationMethods")) {
-                        if ("generateContent".equals(method.asText())) {
-                            supportsGen = true;
-                            break;
-                        }
-                    }
-                    if (supportsGen && name.contains("gemini")) {
-                        if (name.contains("flash")) flashModels.add(name);
-                        else otherModels.add(name);
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            System.err.println("[GeminiChatService] Khong lay duoc danh sach /models: " + ex.getMessage());
-        }
-        List<String> combined = new ArrayList<>(flashModels);
-        combined.addAll(otherModels);
-        return combined;
-    }
-
     private static String resolveModel(String rawModel) {
         if (rawModel == null || rawModel.isBlank()) return DEFAULT_MODEL;
-        String m = rawModel.trim();
-        if ("gemini-demo".equalsIgnoreCase(m) || "gemini-2.5-pro".equalsIgnoreCase(m)) {
+        String m = rawModel.trim().replaceFirst("^models/","");
+        if(!m.matches("[a-zA-Z0-9._-]+"))return DEFAULT_MODEL;
+        if ("gemini-demo".equalsIgnoreCase(m)) {
             return DEFAULT_MODEL;
         }
         return m;
@@ -301,8 +330,7 @@ public class GeminiChatService {
             if (!users.isEmpty()) {
                 var u = users.get(0);
                 long uid = ((Number) u.get("ma_tai_khoan")).longValue();
-                sb.append("- Khách hàng đang trò chuyện: ").append(u.get("ho_ten"))
-                  .append(" (SĐT: ").append(u.get("so_dien_thoai"))
+                sb.append("- Khách hàng đang trò chuyện (đã đăng nhập")
                   .append(", Trạng thái tài khoản: ").append(u.get("trang_thai"))
                   .append(", Hạng GPLX: ").append(u.get("hang_gplx") == null ? "Chưa cập nhật" : u.get("hang_gplx"))
                   .append(").\n");
@@ -379,16 +407,17 @@ public class GeminiChatService {
 
         try {
             var vouchers = jdbc.queryForList("""
-                    SELECT ma_code, kieu_giam, gia_tri, don_toi_thieu
-                    FROM voucher
-                    WHERE dang_ap_dung = 1 AND ngay_ket_thuc >= NOW()
+                    SELECT ma_code, kieu_giam, gia_tri, don_toi_thieu, giam_toi_da,
+                        COALESCE((SELECT ten_chi_nhanh FROM chi_nhanh c WHERE c.ma_chi_nhanh=v.ma_chi_nhanh),'Toàn hệ thống') scopeName
+                    FROM voucher v
+                    WHERE dang_ap_dung = 1 AND NOW() BETWEEN ngay_bat_dau AND ngay_ket_thuc AND (so_luot_toi_da IS NULL OR so_luot_da_dung<so_luot_toi_da)
                     LIMIT 10
                     """);
             if (!vouchers.isEmpty()) {
                 sb.append("- Mã ưu đãi (Voucher) đang hiệu lực:\n");
                 for (var v : vouchers) {
-                    sb.append(String.format("  + Mã %s: Giảm %s (%s), đơn tối thiểu %sđ\n",
-                            v.get("ma_code"), v.get("gia_tri"), v.get("kieu_giam"), v.get("don_toi_thieu")));
+                    sb.append(String.format("  + Mã %s: Giảm %s (%s), đơn tối thiểu %sđ, áp dụng %s, trần giảm %s\n",
+                            v.get("ma_code"), v.get("gia_tri"), v.get("kieu_giam"), v.get("don_toi_thieu"),v.get("scopeName"),java.util.Objects.toString(v.get("giam_toi_da"),"không giới hạn")));
                 }
             }
         } catch (Exception ignored) {}
@@ -396,13 +425,58 @@ public class GeminiChatService {
         return sb.toString();
     }
 
-    private String buildLoggedInFallbackReply(String msg) {
+    private String buildLoggedInFallbackReply(String msg,BotConfigRow cfg) {
         String norm = normalize(msg);
+        if(norm.matches(".*[0-9] cho.*") && norm.contains("xe"))return recommend(norm,cfg);
+        if(containsAny(norm,"voucher","ma giam","uu dai"))return "Bấm Nhận mã ở Trang chủ hoặc Nhận và áp dụng tại Đặt xe. Mã được kiểm tra theo chi nhánh, thời hạn, số lượt và giá trị đơn.";
+        if(containsAny(norm,"tien coc","dat coc","thanh toan","huy don","coc bao nhieu"))return "Bạn có "+cfg.holdMinutes()+" phút giữ chỗ. Tiền cọc bằng "+cfg.depositPercent()+"% tổng tiền sau giảm giá. Khách chủ động hủy sau khi cọc sẽ mất khoản cọc.";
         if (containsAny(norm, "kyc", "ho so", "don thue", "don cua toi", "lich su")) {
             return "Bạn có thể xem chi tiết trạng thái KYC tại mục 'Hồ sơ & KYC' và tiến độ từng đơn tại mục 'Đơn thuê của tôi'.";
         }
         if (containsAny(norm, "chi nhanh", "dia chi")) return buildBranchSummary();
-        return buildBasicFleetSummary(norm);
+        if(containsAny(norm,"gia xe","thue xe","cho ngoi","xe ","gia thue"))return recommend(norm,cfg);
+        return "Bạn có thể xem xe tại mục Thuê xe hoặc hỏi mình về KYC, đơn thuê và tiền cọc.";
+    }
+
+    private static String vnd(long value){
+        return String.format(Locale.forLanguageTag("vi-VN"),"%,d ₫",value);
+    }
+
+    private String recommend(String n,BotConfigRow cfg){
+        var seat=java.util.regex.Pattern.compile("\\b([1-9][0-9]?) cho\\b").matcher(n);
+        int seats=seat.find()?Integer.parseInt(seat.group(1)):0;
+        if(seat.find())seats=0;
+        var duration=java.util.regex.Pattern.compile("\\b([1-9][0-9]?) ngay\\b").matcher(n);
+        int days=duration.find()?Integer.parseInt(duration.group(1)):0;
+        boolean budget=n.contains("duoi 1 trieu");
+        var cars=jdbc.queryForList("""
+            SELECT x.dong_xe,x.so_cho,x.gia_theo_ngay,
+                   GROUP_CONCAT(DISTINCT c.ten_chi_nhanh ORDER BY c.ten_chi_nhanh SEPARATOR ', ') branches
+            FROM xe x JOIN chi_nhanh c ON c.ma_chi_nhanh=x.ma_chi_nhanh
+            WHERE x.trang_thai='san_sang' AND c.trang_thai='hoat_dong'
+              AND (?=0 OR x.so_cho=?) AND (?=0 OR x.gia_theo_ngay<1000000)
+            GROUP BY x.dong_xe,x.so_cho,x.gia_theo_ngay
+            ORDER BY x.gia_theo_ngay,x.dong_xe,x.so_cho LIMIT 4
+            """,seats,seats,budget?1:0);
+        if(cars.isEmpty())return "Hiện chưa có xe ở trạng thái sẵn sàng theo tiêu chí này. Bạn muốn thử số chỗ hoặc mức giá khác không?";
+        var out=new StringBuilder();
+        long first=((Number)cars.get(0).get("gia_theo_ngay")).longValue();
+        for(int i=0;i<cars.size();i++){
+            var car=cars.get(i);
+            long rate=((Number)car.get("gia_theo_ngay")).longValue();
+            if(i==0)out.append("Nếu ưu tiên tiết kiệm, mình gợi ý ");
+            else out.append("\n• ");
+            out.append(car.get("dong_xe")).append(" (").append(car.get("so_cho")).append(" chỗ), ")
+               .append(vnd(rate)).append("/ngày tại ").append(car.get("branches")).append(".");
+            if(i==0 && days>0)out.append(" Tiền xe dự kiến cho ").append(days).append(" ngày là ")
+                .append(vnd(rate*days)).append(", chưa tính dịch vụ, tài xế và ưu đãi.");
+            if(i>0 && rate>first)out.append(" Cao hơn ").append(vnd((rate-first)*Math.max(1,days)))
+                .append(days>1?" cho "+days+" ngày.":"/ngày.");
+        }
+        if(containsAny(n,"voucher","uu dai","ma giam"))
+            out.append("\n").append(buildLoggedInFallbackReply("voucher",cfg));
+        out.append("\nĐây là giá tham khảo. Vào Tìm xe, chọn chi nhánh và giờ nhận – trả để kiểm tra xe còn trống.");
+        return out.toString();
     }
 
     private String buildBranchSummary() {
@@ -424,8 +498,8 @@ public class GeminiChatService {
                 JOIN chi_nhanh cn ON cn.ma_chi_nhanh = x.ma_chi_nhanh
                 WHERE x.trang_thai = 'san_sang' AND cn.trang_thai = 'hoat_dong'
                 """;
-        if (norm.contains("7 cho")) sql += " AND x.so_cho = 7";
-        else if (norm.contains("5 cho")) sql += " AND x.so_cho = 5";
+        if (norm.contains("7 cho") && !norm.contains("5 cho")) sql += " AND x.so_cho = 7";
+        else if (norm.contains("5 cho") && !norm.contains("7 cho")) sql += " AND x.so_cho = 5";
         if (norm.contains("duoi 1 trieu")) sql += " AND x.gia_theo_ngay < 1000000";
         sql += " ORDER BY x.gia_theo_ngay ASC LIMIT 5";
 
@@ -484,7 +558,7 @@ public class GeminiChatService {
         return List.of(
                 new GuestTopic("Bảng giá xe 5 chỗ và 7 chỗ hiện có?", buildBasicFleetSummary("")),
                 new GuestTopic("Địa chỉ các chi nhánh TN DRIVE ở đâu?", buildBranchSummary()),
-                new GuestTopic("Đặt cọc bao nhiêu phần trăm khi thuê xe?", "Khách hàng thanh toán trước " + cfg.depositPercent() + "% tiền cọc để giữ xe, 70% còn lại thanh toán khi nhận xe tại chi nhánh."),
+                new GuestTopic("Đặt cọc bao nhiêu phần trăm khi thuê xe?", "Khách hàng thanh toán trước " + cfg.depositPercent() + "% tiền cọc để giữ xe, phần còn lại thanh toán khi nhận xe tại chi nhánh."),
                 new GuestTopic("Cần chuẩn bị giấy tờ gì để thuê xe?", "Bạn cần CCCD (12 số) và GPLX còn hiệu lực, tải lên mục Hồ sơ & KYC để chi nhánh xác minh trước khi bàn giao xe.")
         );
     }

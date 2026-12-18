@@ -6,7 +6,7 @@ import { futureDate } from "../shared/time";
 import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup, ActionIcon } from "../shared/UI";
 import { checkoutCost, dt, getPhoto, isImage, money, nowValue } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
-import { tnDriveApi } from "@/lib/api";
+import { apiFetch, tnDriveApi } from "@/lib/api";
 import { mergeStaffApiBookings } from "./KycReview";
 
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
@@ -29,7 +29,24 @@ export function StaffCheckout() {
       .catch(() => {});
   }, [authHeader, branchId]);
 
-  const orders = bookings.filter((b) => b.status === "rented");
+  const [damageId, setDamageId] = useState(""),
+    [rates, setRates] = useState<typeof db.fees | null>(null);
+  useEffect(() => {
+    let live = true;
+    setRates(null);
+    if (authHeader)
+      apiFetch<typeof db.fees>("/api/staff/fees?branchId=" + branchId.slice(1), { authHeader })
+        .then((data) => {
+          if (live) setRates(data);
+        })
+        .catch((e) => {
+          if (live) toast(e.message, "bad");
+        });
+    return () => {
+      live = false;
+    };
+  }, [authHeader, branchId]);
+  const orders = bookings.filter((b) => b.status === "rented" && b.assignedStaffId === currentStaff);
   const [id, setId] = useState(""),
     [km, setKm] = useState(""),
     [returnAt, setReturnAt] = useState(futureDate(0)),
@@ -44,11 +61,19 @@ export function StaffCheckout() {
   const safeReturnAt = Number.isFinite(new Date(returnAt).getTime())
     ? new Date(returnAt).toISOString()
     : new Date().toISOString();
-  const calculation = b ? checkoutCost(db, b, Number(km) || b.checkin?.km || 0, safeReturnAt, damage) : null;
+  const calculation =
+    b && rates
+      ? checkoutCost({ ...db, fees: rates }, b, Number(km) || b.checkin?.km || 0, safeReturnAt, damage, damageId)
+      : null;
 
+  useEffect(() => setSettled(false), [id, km, returnAt, damage, damageId]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!b || !car || !calculation) return;
+    if (damage && !damageId) {
+      toast("Chọn mức bồi thường đang áp dụng.", "bad");
+      return;
+    }
     const f = new FormData(e.currentTarget),
       photo = getPhoto(f, "photo"),
       newKm = Number(km);
@@ -74,6 +99,7 @@ export function StaffCheckout() {
         nhienLieu: fuel,
         returnAt: toLocalIso(returnAt),
         damage,
+        damageId: damage ? Number(damageId.slice(1)) : undefined,
         extraFee: calculation.extraFee,
         refund: calculation.refund,
         photoUrl: uploaded,
@@ -102,9 +128,11 @@ export function StaffCheckout() {
                   startedAt: nowValue(),
                 },
               }
-            : x
+            : x,
         ),
-        vehicles: d.vehicles.map((v) => (v.id === car.id ? { ...v, status: "cleaning" as const, km: newKm, fuel } : v)),
+        vehicles: d.vehicles.map((v) =>
+          v.id === car.id ? { ...v, status: "cleaning" as const, km: newKm, fuel } : v,
+        ),
       }));
       toast("Đã hoàn tất trả xe và lưu biên bản nhận xe.");
       setId("");
@@ -129,7 +157,7 @@ export function StaffCheckout() {
           onOpenChange={setOpen}
           title="Thu hồi xe & quyết toán (Check-out)"
           trigger="Bắt đầu thu hồi xe"
-          disabled={!b || !car}
+          disabled={!b || !car || !rates}
         >
           {b && car ? (
             <form onSubmit={submit} className="form-grid">
@@ -162,7 +190,12 @@ export function StaffCheckout() {
               </label>
               <label className="field">
                 Thời gian trả thực tế
-                <input type="datetime-local" value={returnAt} onChange={(e) => setReturnAt(e.target.value)} required />
+                <input
+                  type="datetime-local"
+                  value={returnAt}
+                  onChange={(e) => setReturnAt(e.target.value)}
+                  required
+                />
               </label>
               <label className="field">
                 Nhiên liệu còn lại (%)
@@ -177,8 +210,24 @@ export function StaffCheckout() {
               </label>
               <Upload label="Ảnh tình trạng xe khi trả" name="photo" required />
               <label className="check-field">
-                <input type="checkbox" checked={damage} onChange={(e) => setDamage(e.target.checked)} /> Phát hiện hư hỏng cần bồi thường
+                <input type="checkbox" checked={damage} onChange={(e) => setDamage(e.target.checked)} /> Phát hiện
+                hư hỏng cần bồi thường
               </label>
+              {damage && (
+                <label className="field">
+                  Quy định bồi thường
+                  <select required value={damageId} onChange={(e) => setDamageId(e.target.value)}>
+                    <option value="">Chọn khoản phí</option>
+                    {rates
+                      ?.filter((x) => x.kind === "damage")
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.name} · {money(x.amount)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <div className="fee-result">
                 <h3>Chi phí tự tính</h3>
                 <div>
@@ -194,11 +243,13 @@ export function StaffCheckout() {
                   Hoàn tiền trả sớm <b>-{money(calculation?.refund || 0)}</b>
                 </div>
                 <div className="fee-total">
-                  Chênh lệch cần quyết toán <b>{money((calculation?.extraFee || 0) - (calculation?.refund || 0))}</b>
+                  Chênh lệch cần quyết toán{" "}
+                  <b>{money((calculation?.extraFee || 0) - (calculation?.refund || 0))}</b>
                 </div>
               </div>
               <label className="check-field">
-                <input type="checkbox" checked={settled} onChange={(e) => setSettled(e.target.checked)} /> Đã thu phụ phí / hoàn trả đủ theo đối soát
+                <input type="checkbox" checked={settled} onChange={(e) => setSettled(e.target.checked)} /> Đã thu
+                phụ phí / hoàn trả đủ theo đối soát
               </label>
               <Notice>
                 Hoàn thành Check-out sẽ đóng đơn thuê ngay (`hoan_thanh`) và chuyển xe sang trạng thái cần vệ sinh.

@@ -7,7 +7,7 @@ import { useStore } from "../shared/Store";
 import { Heading, Panel, Button, Notice, BookingBadge, Empty } from "../shared/UI";
 import { queryParam } from "../shared/helpers";
 import { money } from "@/lib/rules";
-import { tnDriveApi } from "@/lib/api";
+import { apiFetch, tnDriveApi } from "@/lib/api";
 import { MockPaymentQR } from "./MockPaymentQR";
 
 export function Payment() {
@@ -24,16 +24,43 @@ export function Payment() {
     return () => clearInterval(timer);
   }, []);
 
-  const booking =
-    db.bookings.find((b) => b.id === bookingId) ||
-    db.bookings.find((b) => b.personId === session?.personId && b.status === "holding");
+  const booking = bookingId
+    ? db.bookings.find((b) => b.id === bookingId && b.personId === session?.personId)
+    : db.bookings.find((b) => b.personId === session?.personId && b.status === "holding");
   const seconds = booking ? Math.max(0, Math.floor((new Date(booking.expiresAt).getTime() - time) / 1000)) : 0;
-  const okay = !!booking && booking.status === "holding" && seconds > 0;
+  const [contract, setContract] = useState(""),
+    [agreed, setAgreed] = useState(false),
+    [failure, setFailure] = useState(""),
+    [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setContract("");
+    setAgreed(false);
+    setFailure("");
+    if (authHeader && booking?.status === "holding")
+      apiFetch<{ body: string }>("/api/customer/bookings/" + booking.id + "/contract", {
+        authHeader,
+        cache: "no-store",
+      })
+        .then((r) => {
+          if (live) setContract(r.body);
+        })
+        .catch((e) => {
+          if (live) setFailure(e.message);
+        });
+    return () => {
+      live = false;
+    };
+  }, [authHeader, booking?.id, booking?.status, retry]);
+  const okay = !!contract && agreed && !!authHeader && !!booking && booking.status === "holding" && seconds > 0;
 
   const ownerId = booking?.personId || session?.personId;
   const kyc = ownerId ? db.kycs.find((k) => k.personId === ownerId) : undefined;
-  const needsKycSubmit = !kyc || (kyc.status !== "approved" && kyc.status !== "pending");
-
+  const needsKycSubmit =
+    !kyc ||
+    !kyc.expiresAt ||
+    Date.parse(kyc.expiresAt.slice(0, 10) + "T23:59:59") < Date.parse(booking?.end || "") ||
+    (kyc.status !== "approved" && kyc.status !== "pending");
 
   async function pay() {
     if (!booking || !okay) {
@@ -43,22 +70,35 @@ export function Payment() {
 
     setPaying(true);
     try {
-      if (authHeader && /^\d+$/.test(booking.id)) {
-        await tnDriveApi.payDeposit(
-          authHeader,
-          Number(booking.id),
-          method.toLowerCase(),
-          "TX-" + Date.now()
-        );
-      }
+      if (!authHeader || !/^\d+$/.test(booking.id)) throw Error("Vui lòng đăng nhập và tải lại đơn.");
+      const result = await tnDriveApi.payDeposit(
+        authHeader,
+        Number(booking.id),
+        method.toLowerCase(),
+        "TX-" + Date.now(),
+        contract,
+        agreed,
+      );
 
       mutate((d) => ({
         ...d,
-        bookings: d.bookings.map((b) => (b.id === booking.id ? { ...b, status: "deposited" as const } : b)),
+        bookings: d.bookings.map((b) =>
+          b.id === booking.id
+            ? {
+                ...b,
+                contractBody: contract,
+                paidDeposit: booking.deposit,
+                status: result.status === "da_xac_nhan" ? ("kyc-approved" as const) : ("deposited" as const),
+              }
+            : b,
+        ),
         vouchers: d.vouchers.map((v) => (v.code === booking.voucher ? { ...v, used: v.used + 1 } : v)),
       }));
 
-      if (needsKycSubmit) {
+      if (result.status === "da_xac_nhan") {
+        toast("Đã đặt cọc, hồ sơ KYC còn hiệu lực.");
+        router.push("/customer/don-thue");
+      } else if (needsKycSubmit || kyc?.status === "approved") {
         toast("Đặt cọc giữ xe thành công! Vui lòng hoàn tất xác thực KYC để chi nhánh duyệt đơn.");
         router.push("/customer/ho-so-kyc");
       } else if (kyc.status === "pending") {
@@ -69,6 +109,7 @@ export function Payment() {
         router.push("/customer/don-thue");
       }
     } catch (err: any) {
+      setAgreed(false); setRetry(n=>n+1);
       toast(err?.message || "Thanh toán cọc thất bại.", "bad");
     } finally {
       setPaying(false);
@@ -99,6 +140,31 @@ export function Payment() {
         }
       />
 
+      {booking && (
+        <Panel title="Hợp đồng thuê xe">
+          {failure ? (
+            <>
+              <Notice type="warning">{failure}</Notice>
+              <Button onClick={() => setRetry(retry + 1)}>Tải lại</Button>
+            </>
+          ) : (
+            <section className="tn-contract" tabIndex={0} aria-label="Hợp đồng thuê xe">
+              {contract ? contract.split("\n").map((line,i)=>
+                i===0 || i===9 ? <h3 key={i}>{line}</h3> : line && <p key={i}>{line}</p>
+              ) : "Đang tải hợp đồng…"}
+            </section>
+          )}
+          <label className="check-field">
+            <input
+              type="checkbox"
+              disabled={!contract || paying}
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+            />{" "}
+            Tôi đã đọc và đồng ý với các điều khoản của hợp đồng thuê xe này.
+          </label>
+        </Panel>
+      )}
       {booking && needsKycSubmit && (
         <Notice type="warning">
           <b>Lưu ý xác thực KYC:</b> Tài khoản của bạn chưa hoàn tất CCCD &amp; GPLX. Sau khi xác nhận đặt cọc giữ
@@ -129,7 +195,11 @@ export function Payment() {
               ))}
             </div>
             <div className="payment-method-summary">
-              <MockPaymentQR method={method} bookingId={booking.id} amount={booking.deposit} />
+              {agreed && contract ? (
+                <MockPaymentQR method={method} bookingId={booking.id} amount={booking.deposit} />
+              ) : (
+                "Đồng ý hợp đồng để hiển thị mã thanh toán mô phỏng."
+              )}
             </div>
             <Notice type="warning">
               Thời hạn giữ chỗ còn{" "}
@@ -159,7 +229,7 @@ export function Payment() {
               <b>{money(booking.total)}</b>
             </div>
             <div className="summary-item total">
-              <span>Thanh toán cọc 30%</span>
+              <span>Tiền cọc theo đơn</span>
               <b>{money(booking.deposit)}</b>
             </div>
             <div className="summary-item">
@@ -172,4 +242,4 @@ export function Payment() {
       )}
     </div>
   );
-} 
+}

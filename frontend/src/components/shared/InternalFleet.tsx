@@ -102,13 +102,18 @@ export function InternalFleet({ role }: { role: Role }) {
     const v = db.vehicles.find((x) => x.id === transfer);
     if (!v) return;
     const busy = db.bookings.some(
-      (b) => b.vehicleId === v.id && ["holding", "deposited", "kyc-approved", "rented"].includes(b.status)
+      (b) => b.vehicleId === v.id && ["holding", "deposited", "kyc-approved", "rented"].includes(b.status),
     );
     if (busy || v.status === "maintenance") {
       toast("Không điều chuyển xe đang có lịch thuê hoặc đang bảo dưỡng.", "bad");
       return;
     }
-    if (!(await mutate((d) => ({ ...d, vehicles: d.vehicles.map((x) => (x.id === v.id ? { ...x, branchId: to } : x)) }))))
+    if (
+      !(await mutate((d) => ({
+        ...d,
+        vehicles: d.vehicles.map((x) => (x.id === v.id ? { ...x, branchId: to } : x)),
+      })))
+    )
       return;
     toast("Điều chuyển xe thành công.");
     setTransfer(null);
@@ -156,16 +161,26 @@ export function InternalFleet({ role }: { role: Role }) {
                 name="brand"
                 label="Hãng xe"
                 defaultValue={old?.brand}
-                options={db.categories.filter((c) => c.group === "Hãng xe").map((c) => ({ value: c.name, label: c.name }))}
+                options={db.categories
+                  .filter((c) => c.group === "Hãng xe")
+                  .map((c) => ({ value: c.name, label: c.name }))}
               />
               <Select
                 name="category"
                 label="Loại xe"
                 defaultValue={old?.category}
-                options={db.categories.filter((c) => c.group === "Loại xe").map((c) => ({ value: c.name, label: c.name }))}
+                options={db.categories
+                  .filter((c) => c.group === "Loại xe")
+                  .map((c) => ({ value: c.name, label: c.name }))}
               />
               <Field name="seats" label="Số chỗ" type="number" defaultValue={old?.seats || 5} required />
-              <Field name="price" label="Giá thuê/ngày (VNĐ)" type="number" defaultValue={old?.pricePerDay || 700000} required />
+              <Field
+                name="price"
+                label="Giá thuê/ngày (VNĐ)"
+                type="number"
+                defaultValue={old?.pricePerDay || 700000}
+                required
+              />
               <Field
                 name="hourPrice"
                 label="Giá thuê/giờ (VNĐ)"
@@ -182,7 +197,7 @@ export function InternalFleet({ role }: { role: Role }) {
                   options={[
                     { value: "ready", label: "Sẵn sàng" },
                     { value: "cleaning", label: "Cần vệ sinh" },
-                    { value: "maintenance", label: "Bảo dưỡng" },
+                    ...(old.status === "maintenance" ? [{ value: "maintenance", label: "Bảo dưỡng" }] : []),
                     { value: "inactive", label: "Ngừng hoạt động" },
                     ...(old.status === "rented" ? [{ value: "rented", label: "Đang thuê" }] : []),
                   ]}
@@ -229,7 +244,19 @@ export function InternalFleet({ role }: { role: Role }) {
             </div>,
             db.branches.find((b) => b.id === v.branchId)?.name || "—",
             money(v.pricePerDay),
-            <VehicleBadge key={v.id} vehicle={v} />,
+            <div key={v.id}>
+              <VehicleBadge vehicle={v} />
+              {db.maintenance
+                .filter((m) => m.vehicleId === v.id && m.status === "planned")
+                .sort((a, b) => a.start.localeCompare(b.start))
+                .slice(0, 1)
+                .map((m) => (
+                  <small className="block-muted" key={m.id}>
+                    {Date.parse(m.start) > Date.now() ? "Lịch bảo dưỡng" : "Đến lịch bảo dưỡng"} ·{" "}
+                    {new Date(m.start).toLocaleString("vi-VN")}
+                  </small>
+                ))}
+            </div>,
             <div key={v.id} className="row-actions">
               <ActionIcon
                 action="edit"
@@ -250,7 +277,8 @@ export function InternalFleet({ role }: { role: Role }) {
       {transfer && (
         <Modal title="Điều chuyển phương tiện" onClose={() => setTransfer(null)}>
           <p>
-            Xe: {db.vehicles.find((v) => v.id === transfer)?.plate}. Chỉ điều chuyển xe không có lịch thuê hoặc lịch bảo trì.
+            Xe: {db.vehicles.find((v) => v.id === transfer)?.plate}. Chỉ điều chuyển xe không có lịch thuê hoặc lịch
+            bảo trì.
           </p>
           {db.branches
             .filter((b) => b.active && b.id !== db.vehicles.find((v) => v.id === transfer)?.branchId)

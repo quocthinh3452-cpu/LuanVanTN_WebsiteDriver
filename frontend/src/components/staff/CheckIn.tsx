@@ -29,7 +29,7 @@ export function StaffCheckin() {
       .catch(() => {});
   }, [authHeader, branchId]);
 
-  const orders = bookings.filter((b) => b.status === "kyc-approved");
+  const orders = bookings.filter((b) => b.status === "kyc-approved" && b.assignedStaffId === currentStaff);
   const b = orders.find((b) => b.id === id) || orders[0],
     car = db.vehicles.find((v) => v.id === b?.vehicleId);
 
@@ -51,8 +51,8 @@ export function StaffCheckin() {
       toast("Phải tải ảnh tình trạng xe trước khi giao.", "bad");
       return;
     }
-    if (collected < b.balance) {
-      toast("Chưa xác nhận thu đủ 70% tiền thuê còn lại.", "bad");
+    if (collected !== b.balance) {
+      toast("Cần thu đúng tiền thuê còn lại.", "bad");
       return;
     }
     if (otp !== "123456") {
@@ -75,8 +75,12 @@ export function StaffCheckin() {
         ...d,
         bookings: d.bookings.map((x) =>
           x.id === b.id
-            ? { ...x, status: "rented" as const, checkin: { km, fuel, photo: uploaded, collected, otp, at: nowValue() } }
-            : x
+            ? {
+                ...x,
+                status: "rented" as const,
+                checkin: { km, fuel, photo: uploaded, collected, otp, at: nowValue() },
+              }
+            : x,
         ),
         vehicles: d.vehicles.map((v) => (v.id === car.id ? { ...v, status: "rented" as const, km, fuel } : v)),
       }));
@@ -117,10 +121,32 @@ export function StaffCheckin() {
                 </select>
               </label>
               <Field name="plate" label="Biển số xe" defaultValue={car.plate} readOnly />
-              <Field name="km" label="Kilomet khi bàn giao" type="number" min={car.km} defaultValue={car.km} required />
-              <Field name="fuel" label="Mức nhiên liệu (%)" type="number" min={0} max={100} defaultValue={car.fuel} required />
+              <Field
+                name="km"
+                label="Kilomet khi bàn giao"
+                type="number"
+                min={car.km}
+                defaultValue={car.km}
+                required
+              />
+              <Field
+                name="fuel"
+                label="Mức nhiên liệu (%)"
+                type="number"
+                min={0}
+                max={100}
+                defaultValue={car.fuel}
+                required
+              />
               <Upload name="photo" label="Ảnh hiện trạng/vết xước" required />
-              <Field name="collected" label="Số tiền 70% đã thu" type="number" defaultValue={b.balance} min={0} required />
+              <Field
+                name="collected"
+                label="Số tiền còn lại đã thu"
+                type="number"
+                defaultValue={b.balance}
+                min={0}
+                required
+              />
               <div className="notice-container">
                 <Notice type="warning">
                   Chế độ xác nhận nội bộ dùng mã cố định <b>123456</b>; không phải OTP gửi cho khách hàng.

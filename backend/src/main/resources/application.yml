@@ -9,7 +9,10 @@ spring:
     proxy-target-class: false
 
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/tn_drive_gon_v3?useUnicode=true&characterEncoding=utf8&connectionTimeZone=%2B07:00&forceConnectionTimeZoneToSession=true}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/tn_drive_gon_v3?useUnicode=true&characterEncoding=utf8&connectionTimeZone=Asia/Ho_Chi_Minh}
+    hikari:
+      connection-init-sql: "SET time_zone = '+07:00'"
+      transaction-isolation: TRANSACTION_READ_COMMITTED
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
 
@@ -25,7 +28,7 @@ fpt:
     idr-url: https://api.fpt.ai/vision/idr/vnm
     dlr-url: https://api.fpt.ai/vision/dlr/vnm
     # Đổi thành true nếu muốn test giao diện nhiều lần mà không tốn lượt miễn phí FPT.AI
-    demo-mode: true
+    demo-mode: ${FPT_DEMO_MODE:true}
 gemini:
   api-key: ${GEMINI_API_KEY:}
   base-url: https://generativelanguage.googleapis.com/v1beta

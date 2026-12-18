@@ -1,21 +1,12 @@
 "use client";
+import { askReason } from "../shared/dialog";
 import { useState, type FormEvent } from "react";
 import type { BlacklistRecord } from "@/lib/types";
 import { EvidenceView } from "../shared/EvidenceView";
 import { uploadForForm } from "@/lib/media";
 import { useStore } from "../shared/Store";
 import { useScope, str, opt } from "../shared/helpers";
-import {
-  Upload,
-  Button,
-  Panel,
-  Select,
-  Textarea,
-  Notice,
-  DataTable,
-  FormActions,
-  FormPopup,
-} from "../shared/UI";
+import { Upload, Button, Panel, Select, Textarea, Notice, DataTable, FormActions, FormPopup } from "../shared/UI";
 import { dateOnly, makeId, nowValue } from "@/lib/rules";
 
 export function Blacklist() {
@@ -92,23 +83,18 @@ export function Blacklist() {
               options={opt(
                 db.people.filter(
                   (p) =>
-                    p.role === "customer" &&
-                    !db.blacklist.some((x) => x.personId === p.id && x.source === "admin")
-                )
+                    p.role === "customer" && !db.blacklist.some((x) => x.personId === p.id && x.source === "admin"),
+                ),
               )}
             />
-            <Select
-              name="branch"
-              label="Chi nhánh liên quan"
-              options={opt(db.branches.filter((b) => b.active))}
-            />
+            <Select name="branch" label="Chi nhánh liên quan" options={opt(db.branches.filter((b) => b.active))} />
             <Textarea name="reason" label="Lý do vi phạm" required />
             <Upload name="photo" label="Ảnh bằng chứng" required />
             <FormActions label="Xác nhận Blacklist hệ thống" />
           </form>
           <Notice type="warning">
-            Không thể cấm khách đang trong chuyến thuê. Bản thật cần quy trình xác minh định danh, thẩm quyền
-            phê duyệt và cơ chế gỡ blacklist khi đã xử lý xong.
+            Không thể cấm khách đang trong chuyến thuê. Bản thật cần quy trình xác minh định danh, thẩm quyền phê
+            duyệt và cơ chế gỡ blacklist khi đã xử lý xong.
           </Notice>
         </FormPopup>
       }
@@ -128,7 +114,7 @@ export function Blacklist() {
         rows={db.blacklist.map((x) => [
           <b key={x.id}>{db.people.find((p) => p.id === x.personId)?.name || "—"}</b>,
           db.people.find((p) => p.id === x.personId)?.phone || "—",
-          db.branches.find((b) => b.id === x.branchId)?.name || "—",
+          db.branches.find((b) => b.id === x.branchId)?.name || "Bản ghi cũ chưa lưu chi nhánh",
           x.source === "manager" ? "Manager gửi lên" : "Admin tạo",
           x.reason,
           x.evidence ? <EvidenceView key={x.id} role="admin" kind="blacklist" id={x.id} /> : "—",
@@ -137,7 +123,7 @@ export function Blacklist() {
             key={x.id}
             secondary
             onClick={async () => {
-              const reason = prompt("Lý do gỡ blacklist?");
+              const reason = await askReason("Lý do gỡ blacklist?");
               if (reason && command && (await command("blacklist-remove", { ...x, reason })))
                 toast("Đã gỡ blacklist.");
             }}

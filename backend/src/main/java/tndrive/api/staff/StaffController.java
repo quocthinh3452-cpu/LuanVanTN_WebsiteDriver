@@ -73,7 +73,7 @@ public class StaffController {
             Object checkinAt,
             Object checkoutKm,
             Object checkoutFuel,
-            Object checkoutAt
+            Object checkoutAt,Object staffId,Object driverId
     ) {}
 
     // 1. Lay danh sach ho so KYC cho duyet
@@ -92,7 +92,7 @@ public class StaffController {
         jdbc.update("""
             UPDATE don_thue
             SET trang_thai = 'da_xac_nhan'
-            WHERE ma_khach_hang = ? AND ma_chi_nhanh = ? AND trang_thai = 'da_coc'
+            WHERE ma_khach_hang = ? AND ma_chi_nhanh = ? AND trang_thai = 'da_coc' AND DATE(ngay_tra)<=(SELECT ngay_het_han_gplx FROM ho_so_kyc WHERE ma_tai_khoan=don_thue.ma_khach_hang)
             """, customerId, branchId);
         return new StatusResponse("da_duyet");
     }
@@ -114,14 +114,21 @@ public class StaffController {
         }
         Long staffId = jdbc.queryForObject(
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
-        jdbc.update("""
+        if(r.reason().trim().length()>255)throw new IllegalArgumentException("Lý do tối đa 255 ký tự");
+        int rejected=jdbc.update("""
             UPDATE ho_so_kyc
             SET trang_thai = 'tu_choi', ly_do_tu_choi = ?, ma_nguoi_duyet = ?, ngay_duyet = NOW()
-            WHERE ma_tai_khoan = ?
+            WHERE ma_tai_khoan = ? AND trang_thai='cho_duyet'
             """, r.reason().trim(), staffId, customerId);
+        if(rejected!=1)throw new IllegalArgumentException("Hồ sơ chưa gửi hoặc đã xử lý");
         return new StatusResponse("tu_choi");
     }
 
+    @GetMapping("/terms")
+    public java.util.Map<String,String> terms(Authentication auth,@RequestParam long branchId){
+        assertBranch(auth,branchId);
+        return java.util.Map.of("terms",tndrive.application.usecase.RentalDocuments.terms(jdbc,branchId));
+    }
     private void assertBranch(Authentication auth, long branch) {
         Integer allowed = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM nhan_su_chi_nhanh n JOIN tai_khoan t USING(ma_tai_khoan) WHERE t.so_dien_thoai=? AND n.ma_chi_nhanh=? AND n.dang_lam_viec=1",
@@ -130,9 +137,9 @@ public class StaffController {
     }
 
     private void assertOrder(Authentication auth, long booking) {
-        assertBranch(auth, jdbc.queryForObject("SELECT ma_chi_nhanh FROM don_thue WHERE ma_don=?", Long.class, booking));
+        assertBranch(auth, jdbc.queryForObject("SELECT ma_chi_nhanh FROM don_thue WHERE ma_don=? FOR UPDATE", Long.class, booking));
         Integer allowed = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM don_thue d JOIN tai_khoan t ON t.so_dien_thoai=? WHERE d.ma_don=? AND (d.ma_nhan_vien_giao_nhan IS NULL OR d.ma_nhan_vien_giao_nhan=t.ma_tai_khoan)",
+                "SELECT COUNT(*) FROM don_thue d JOIN tai_khoan t ON t.so_dien_thoai=? WHERE d.ma_don=? AND d.ma_nhan_vien_giao_nhan=t.ma_tai_khoan AND (d.hinh_thuc='tu_lai' OR d.ma_tai_xe IS NOT NULL)",
                 Integer.class, auth.getName(), booking);
         if (allowed == null || allowed == 0) throw new SecurityException("Đơn đã phân công nhân viên khác");
     }
@@ -157,8 +164,8 @@ public class StaffController {
         assertBranch(auth, targetBranch);
         return jdbc.query("""
             SELECT d.ma_don, d.ma_khach_hang, d.ma_xe, d.ma_chi_nhanh,
-                   d.hinh_thuc, d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
-                   d.tien_thue_xe, d.tien_dich_vu, d.tien_giam_gia,
+                   d.ma_nhan_vien_giao_nhan,d.ma_tai_xe,d.hinh_thuc, d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
+                   d.tien_thue_xe, d.tien_dich_vu+d.tien_tai_xe AS tien_dich_vu, d.tien_giam_gia,
                    d.tong_tien, d.tien_coc, d.trang_thai, d.ngay_dat,
                    tk.ho_ten, tk.so_dien_thoai,
                    x.dong_xe, x.bien_so, x.so_km, x.nhien_lieu_phan_tram, x.trang_thai AS xe_trang_thai,
@@ -210,7 +217,7 @@ public class StaffController {
                 rs.getObject("checkin_at"),
                 rs.getObject("checkout_km"),
                 rs.getObject("checkout_fuel"),
-                rs.getObject("checkout_at")
+                rs.getObject("checkout_at"),rs.getObject("ma_nhan_vien_giao_nhan"),rs.getObject("ma_tai_xe")
         ), targetBranch);
     }
 
@@ -230,7 +237,7 @@ public class StaffController {
                 "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai = ?", Long.class, auth.getName());
 
         var rows = jdbc.queryForList("""
-            SELECT d.ma_xe, d.trang_thai, d.tong_tien, d.tien_coc, x.so_km AS currentKm
+            SELECT d.ma_xe, d.trang_thai, d.tong_tien, d.tien_coc, x.so_km AS currentKm,x.trang_thai carStatus
             FROM don_thue d JOIN xe x ON x.ma_xe = d.ma_xe
             WHERE d.ma_don = ? FOR UPDATE
             """, bookingId);
@@ -239,6 +246,11 @@ public class StaffController {
         if (!"da_xac_nhan".equals(row.get("trang_thai"))) {
             throw new IllegalArgumentException("Don chua du dieu kien ban giao (can trang thai da_xac_nhan)");
         }
+        if(!"san_sang".equals(row.get("carStatus"))||jdbc.queryForObject("""
+            SELECT COUNT(*) FROM don_thue d JOIN ho_so_kyc k ON k.ma_tai_khoan=d.ma_khach_hang
+            WHERE d.ma_don=? AND k.trang_thai='da_duyet' AND k.ngay_het_han_gplx>=DATE(d.ngay_tra)
+            AND NOT EXISTS(SELECT 1 FROM lich_bao_duong m WHERE m.ma_xe=d.ma_xe AND m.trang_thai IN ('du_kien','dang_lam') AND m.bat_dau<=NOW())
+            """,Integer.class,bookingId)!=1)throw new IllegalArgumentException("Xe chưa sẵn sàng hoặc hồ sơ không đủ hiệu lực đến ngày trả");
         int currentKm = ((Number) row.get("currentKm")).intValue();
         if (r.soKm() < currentKm) {
             throw new IllegalArgumentException("So km ban giao khong duoc nho hon km hien tai cua xe");
@@ -276,10 +288,55 @@ public class StaffController {
     public record CheckOutRequest(@Min(0) int soKm,
                                   @Min(0) @Max(100) int nhienLieu,
                                   @NotNull LocalDateTime returnAt,
-                                  boolean damage,
+                                  boolean damage,Long damageId,
                                   @NotNull BigDecimal extraFee,
                                   @NotNull BigDecimal refund,
                                   @NotBlank String photoUrl) {}
+
+    @GetMapping("/fees")
+    public List<java.util.Map<String,Object>> fees(Authentication auth,@RequestParam long branchId){
+        assertBranch(auth,branchId);
+        return jdbc.queryForList("""
+            SELECT CONCAT('f',ma_quy_dinh) id,CONCAT('b',ma_chi_nhanh) branchId,ten_phi name,nhom_phi kind,
+            so_tien_co_dinh amount,dang_ap_dung active FROM quy_dinh_phi
+            WHERE ma_chi_nhanh=? AND dang_ap_dung=1 ORDER BY ma_quy_dinh
+            """,branchId);
+    }
+
+    private void verifySettlement(Authentication auth,long id,CheckOutRequest r){
+        var data=jdbc.queryForMap("""
+            SELECT d.ma_chi_nhanh,d.tong_tien,b.so_km,b.thoi_gian,
+            GREATEST(1,CEIL(TIMESTAMPDIFF(SECOND,d.ngay_nhan,d.ngay_tra)/86400)) rentalDays,
+            TIMESTAMPDIFF(SECOND,d.ngay_tra,?) deltaSeconds,c.km_moi_ngay,c.nguong_hoan_gio,c.hoan_moi_gio
+            FROM don_thue d JOIN bien_ban_giao_nhan b USING(ma_don)
+            JOIN cau_hinh_he_thong c ON c.ma_cau_hinh=1
+            WHERE d.ma_don=? AND b.loai_bien_ban='giao' AND b.da_xac_nhan=1
+            """,r.returnAt(),id);
+        java.util.function.ToLongFunction<String> value=k->((Number)data.get(k)).longValue();
+        long travel=r.soKm()-value.applyAsLong("so_km");
+        Object start=data.get("thoi_gian");
+        var pickup=start instanceof java.sql.Timestamp ts?ts.toLocalDateTime():(LocalDateTime)start;
+        if(travel<0||r.returnAt().isBefore(pickup.withSecond(0).withNano(0))||r.returnAt().isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(1)))
+            throw new IllegalArgumentException("Kiểm tra thời gian nhận trả thực tế và số km");
+        var rates=fees(auth,value.applyAsLong("ma_chi_nhanh"));
+        long late=0,km=0,damage=0;
+        boolean found=false;
+        for(var rate:rates){
+            long amount=((Number)rate.get("amount")).longValue();
+            switch(rate.get("kind").toString()){
+                case "late" -> late=amount;
+                case "km" -> km=amount;
+                case "damage" -> {if(r.damage()&&rate.get("id").equals("f"+r.damageId())){damage=amount;found=true;}}
+            }
+        }
+        if(r.damage()&&!found)throw new IllegalArgumentException("Cần chọn mức bồi thường hợp lệ");
+        long delta=value.applyAsLong("deltaSeconds"),early=Math.max(0,-delta/3600);
+        long extra=Math.multiplyExact(Math.max(0,(delta+3599)/3600),late);
+        extra=Math.addExact(extra,Math.multiplyExact(Math.max(0,travel-value.applyAsLong("rentalDays")*value.applyAsLong("km_moi_ngay")),km));
+        long refund=early>value.applyAsLong("nguong_hoan_gio")?Math.min(value.applyAsLong("tong_tien"),Math.multiplyExact(early,value.applyAsLong("hoan_moi_gio"))):0;
+        if(r.extraFee().compareTo(BigDecimal.valueOf(Math.addExact(extra,damage)))!=0||r.refund().compareTo(BigDecimal.valueOf(refund))!=0)
+            throw new IllegalArgumentException("Phí hoặc tiền hoàn đã thay đổi. Tải lại để đối chiếu.");
+    }
 
     @PostMapping("/bookings/{bookingId}/checkout")
     @Transactional
@@ -300,6 +357,7 @@ public class StaffController {
         if (!"dang_thue".equals(row.get("trang_thai"))) {
             throw new IllegalArgumentException("Chi thu hoi duoc don dang o trang thai dang_thue");
         }
+        verifySettlement(auth,bookingId,r);
 
         jdbc.update("""
             INSERT INTO bien_ban_giao_nhan
@@ -414,12 +472,13 @@ public class StaffController {
             throw new IllegalArgumentException("Trạng thái xe không hợp lệ");
         if ("bao_duong".equals(r.status()) && (r.reason() == null || r.reason().isBlank() || r.photoUrl() == null || !r.photoUrl().startsWith("https://")))
             throw new IllegalArgumentException("Cần lý do và ảnh sự cố");
-        if ("san_sang".equals(r.status()) && jdbc.queryForObject("SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe=? AND trang_thai IN ('du_kien','dang_lam')", Integer.class, vehicleId) > 0)
+        jdbc.queryForMap("SELECT ma_xe FROM xe WHERE ma_xe=? FOR UPDATE",vehicleId);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe=? AND (trang_thai='dang_lam' OR (trang_thai='du_kien' AND bat_dau<=NOW()))", Integer.class, vehicleId) > 0)
             throw new IllegalArgumentException("Xe còn lịch bảo dưỡng");
         int updated = jdbc.update("""
             UPDATE xe
             SET trang_thai = ?, so_km = ?, nhien_lieu_phan_tram = ?
-            WHERE ma_xe = ? AND trang_thai <> 'dang_thue'
+            WHERE ma_xe = ? AND trang_thai NOT IN ('dang_thue','ngung_hoat_dong')
             """, r.status(), r.soKm(), r.nhienLieu(), vehicleId);
         if (updated != 1) {
             throw new IllegalArgumentException("Khong the cap nhat xe dang trong chuyen thue");

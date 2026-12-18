@@ -30,7 +30,7 @@ public final class JdbcBookingAdapter implements BookingPort {
 
     @Override
     @Transactional
-    public HoldReceipt createHold(String phone, long vehicleId, RentalPeriod p, String voucherCode) {
+    public HoldReceipt createHold(String phone, long vehicleId, RentalPeriod p, String voucherCode,boolean driver,List<String> extras) {
         LocalDateTime now = LocalDateTime.now(VN_ZONE);
         var cfg = jdbc.queryForMap(
                 "SELECT giu_cho_phut, phan_tram_coc, dem_ve_sinh_phut FROM cau_hinh_he_thong WHERE ma_cau_hinh = 1");
@@ -87,7 +87,25 @@ public final class JdbcBookingAdapter implements BookingPort {
             throw new IllegalArgumentException("Khoảng thời gian đã có lịch giữ xe hoặc bảo dưỡng");
         }
 
-        var base = ((BigDecimal) v[2]).multiply(BigDecimal.valueOf(p.roundedDays()));
+        var rental = ((BigDecimal) v[2]).multiply(BigDecimal.valueOf(p.roundedDays()));
+        var driverFee=BigDecimal.valueOf(driver?350000L:0L).multiply(BigDecimal.valueOf(p.roundedDays()));
+        if(extras.size()>50 || extras.stream().distinct().count()!=extras.size())
+            throw new IllegalArgumentException("Danh sách dịch vụ không hợp lệ");
+        record Line(long id,long units,BigDecimal price){}
+        var lines=new java.util.ArrayList<Line>();
+        for(String name:extras){
+            var matches=jdbc.queryForList("SELECT * FROM dich_vu WHERE ten_dich_vu=? AND dang_ap_dung=1 FOR UPDATE",name);
+            if(matches.size()!=1)throw new IllegalArgumentException("Dịch vụ đã thay đổi. Vui lòng tải lại.");
+            var item=matches.get(0);
+            long units=switch(item.get("don_vi").toString()){
+                case "ngay" -> p.roundedDays();
+                case "gio" -> (java.time.Duration.between(p.start(),p.end()).toSeconds()+3599)/3600;
+                default -> 1L;
+            };
+            lines.add(new Line(((Number)item.get("ma_dich_vu")).longValue(),units,(BigDecimal)item.get("don_gia")));
+        }
+        var extraFee=lines.stream().map(l->l.price().multiply(BigDecimal.valueOf(l.units()))).reduce(BigDecimal.ZERO,BigDecimal::add);
+        var base=rental.add(driverFee).add(extraFee);
         Long voucherId = null;
         BigDecimal discount = BigDecimal.ZERO;
         if (voucherCode != null && !voucherCode.isBlank()) {
@@ -133,14 +151,17 @@ public final class JdbcBookingAdapter implements BookingPort {
             ps.setObject(4, p.start());
             ps.setObject(5, p.end());
             ps.setObject(6, expires);
-            ps.setBigDecimal(7, base);
+            ps.setBigDecimal(7, rental);
             ps.setBigDecimal(8, appliedDiscount);
             ps.setBigDecimal(9, total);
             ps.setBigDecimal(10, deposit);
             ps.setObject(11, appliedVoucher);
             return ps;
         }, keys);
-        return new HoldReceipt(keys.getKey().longValue(), total, deposit, expires);
+        long order=keys.getKey().longValue();
+        jdbc.update("UPDATE don_thue SET hinh_thuc=?,tien_tai_xe=?,tien_dich_vu=? WHERE ma_don=?",driver?"co_tai_xe":"tu_lai",driverFee,extraFee,order);
+        for(var line:lines)jdbc.update("INSERT INTO chi_tiet_dich_vu(ma_don,ma_dich_vu,so_luong,don_gia) VALUES(?,?,?,?)",order,line.id(),line.units(),line.price());
+        return new HoldReceipt(order,total,deposit,expires);
     }
 
 }

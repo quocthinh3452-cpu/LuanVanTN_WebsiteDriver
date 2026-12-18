@@ -22,7 +22,11 @@ export function FeeRules() {
       toast("Tên và đơn giá phụ phí phải hợp lệ.", "bad");
       return;
     }
-    if (rules.some((r) => r.kind === kind && r.active)) {
+    if (
+      rules.some(
+        (r) => r.kind === kind && r.active && (kind !== "damage" || r.name.toLowerCase() === name.toLowerCase()),
+      )
+    ) {
       toast("Chi nhánh đã có quy tắc đang hiệu lực cùng loại; tránh chồng chéo.", "bad");
       return;
     }

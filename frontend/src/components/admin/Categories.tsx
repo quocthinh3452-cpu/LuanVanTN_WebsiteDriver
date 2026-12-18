@@ -1,4 +1,5 @@
 "use client";
+import { askConfirm } from "../shared/dialog";
 import { useState, type FormEvent } from "react";
 import type { Category } from "@/lib/types";
 import { useScope, str, num } from "../shared/helpers";
@@ -7,6 +8,7 @@ import { makeId } from "@/lib/rules";
 
 export function Categories() {
   const { db, mutate, toast } = useScope("admin");
+  const [service, setService] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null),
     [formOpen, setFormOpen] = useState(false);
 
@@ -22,7 +24,7 @@ export function Categories() {
     }
     if (
       db.categories.some(
-        (c) => c.id !== editing?.id && c.group === group && c.name.toLowerCase() === name.toLowerCase()
+        (c) => c.id !== editing?.id && c.group === group && c.name.toLowerCase() === name.toLowerCase(),
       )
     ) {
       toast("Danh mục đã tồn tại.", "bad");
@@ -35,7 +37,7 @@ export function Categories() {
           ? v.brand === editing.name
           : editing.group === "Loại xe"
             ? v.category === editing.name
-            : false
+            : false,
       )
     ) {
       toast("Không sửa tên danh mục đang được xe sử dụng; cần cập nhật xe trước.", "bad");
@@ -46,7 +48,7 @@ export function Categories() {
         ...d,
         categories: editing
           ? d.categories.map((c) =>
-              c.id === editing.id ? { ...c, group, name, price: num(f, "price"), unit: str(f, "unit") } : c
+              c.id === editing.id ? { ...c, group, name, price: num(f, "price"), unit: str(f, "unit") } : c,
             )
           : [
               ...d.categories,
@@ -57,6 +59,7 @@ export function Categories() {
       return;
     toast(editing ? "Đã cập nhật danh mục." : "Đã thêm danh mục.");
     setFormOpen(false);
+    setService(false);
     setEditing(null);
     form.reset();
   }
@@ -72,7 +75,7 @@ export function Categories() {
       toast("Danh mục đang được sử dụng, không thể xóa.", "bad");
       return;
     }
-    if (!window.confirm(`Xóa danh mục “${c.name}”? Thao tác này không thể hoàn tác.`)) return;
+    if (!(await askConfirm(`Xóa danh mục “${c.name}”? Thao tác này không thể hoàn tác.`))) return;
     if (!(await mutate((d) => ({ ...d, categories: d.categories.filter((x) => x.id !== c.id) })))) return;
     toast("Đã xóa danh mục không còn sử dụng.");
   }
@@ -89,33 +92,48 @@ export function Categories() {
           open={formOpen}
           onOpenChange={(v) => {
             setFormOpen(v);
-            if (!v) setEditing(null);
+            if (!v) {
+              setEditing(null);
+              setService(false);
+            }
           }}
         >
-          <form key={editing?.id || "new"} onSubmit={submit} className="form-grid">
+          <form
+            onChange={(e) => {
+              const x = e.target;
+              if (x instanceof HTMLSelectElement && x.name === "group") setService(x.value === "Dịch vụ");
+            }}
+            key={editing?.id || "new"}
+            onSubmit={submit}
+            className="form-grid"
+          >
             <Select
               name="group"
               label="Nhóm danh mục"
               defaultValue={editing?.group}
               options={["Hãng xe", "Loại xe", "Dịch vụ"].map((x) => ({ value: x, label: x }))}
             />
-            <Field
-              name="price"
-              label="Đơn giá dịch vụ (VNĐ, chỉ dùng cho Dịch vụ)"
-              type="number"
-              min={0}
-              defaultValue={editing?.price ?? 0}
-            />
-            <Select
-              name="unit"
-              label="Đơn vị dịch vụ"
-              defaultValue={editing?.unit ?? "lan"}
-              options={[
-                { value: "lan", label: "Lần" },
-                { value: "ngay", label: "Ngày" },
-                { value: "gio", label: "Giờ" },
-              ]}
-            />
+            {service && (
+              <>
+                <Field
+                  name="price"
+                  label="Đơn giá dịch vụ (VNĐ, chỉ dùng cho Dịch vụ)"
+                  type="number"
+                  min={0}
+                  defaultValue={editing?.price ?? 0}
+                />
+                <Select
+                  name="unit"
+                  label="Đơn vị dịch vụ"
+                  defaultValue={editing?.unit ?? "lan"}
+                  options={[
+                    { value: "lan", label: "Lần" },
+                    { value: "ngay", label: "Ngày" },
+                    { value: "gio", label: "Giờ" },
+                  ]}
+                />
+              </>
+            )}
             <Field name="name" label="Tên danh mục" defaultValue={editing?.name} required />
             <FormActions label={editing ? "Lưu chỉnh sửa" : "Thêm danh mục"} />
           </form>
@@ -132,7 +150,8 @@ export function Categories() {
             <div key={c.id}>
               <b>{c.name}</b>
               <small className="block-muted">
-                {c.price.toLocaleString("vi-VN")} đ / {c.unit === "ngay" ? "ngày" : c.unit === "gio" ? "giờ" : "lần"}
+                {c.price.toLocaleString("vi-VN")} đ /{" "}
+                {c.unit === "ngay" ? "ngày" : c.unit === "gio" ? "giờ" : "lần"}
               </small>
             </div>
           ) : (
@@ -147,15 +166,11 @@ export function Categories() {
               label={`Chỉnh sửa ${c.name}`}
               onClick={() => {
                 setEditing(c);
+                setService(c.group === "Dịch vụ");
                 setFormOpen(true);
               }}
             />
-            <ActionIcon
-              action="delete"
-              destructive
-              label={`Xóa ${c.name}`}
-              onClick={() => remove(c)}
-            />
+            <ActionIcon action="delete" destructive label={`Xóa ${c.name}`} onClick={() => remove(c)} />
           </div>,
         ])}
       />

@@ -1,7 +1,7 @@
 "use client";
 import { useScope } from "../shared/helpers";
 import { Panel, DataTable, BookingBadge, MetricGrid } from "../shared/UI";
-import { money } from "@/lib/rules";
+import { money, earned, netRental } from "@/lib/rules";
 
 export function Finance() {
   const { bookings } = useScope("manager");
@@ -16,6 +16,13 @@ export function Finance() {
 
   return (
     <>
+      <Panel
+        title={"Doanh thu thuê xe · " + money(bookings.reduce((n, b) => n + earned(b), 0))}
+        subtitle="Gồm thực thu đơn hoàn thành và phần cọc giữ lại của đơn hủy."
+      >
+        Thu ròng cho thuê (kể cả đơn đang mở) <b>{money(bookings.reduce((n, b) => n + netRental(b), 0))}</b> · Phạt
+        nguội thu hộ <b>{money(bookings.reduce((n, b) => n + (b.paidFine || 0), 0))}</b>
+      </Panel>
       <MetricGrid
         items={[
           { label: "Tiền cọc đã thu", value: money(agg("dep")) },
@@ -30,7 +37,17 @@ export function Finance() {
       >
         <DataTable
           unit="đơn"
-          headers={["Đơn", "Khách", "Cọc đã thu", "Thu còn lại", "Phụ phí", "Hoàn tiền", "Trạng thái"]}
+          headers={[
+            "Đơn",
+            "Khách",
+            "Cọc đã thu",
+            "Thu còn lại",
+            "Phụ phí",
+            "Hoàn tiền",
+            "Doanh thu thuê",
+            "Phạt thu hộ",
+            "Trạng thái",
+          ]}
           rows={income.map((x) => [
             <b key={x.b.id}>#{x.b.id}</b>,
             x.b.name,
@@ -38,6 +55,8 @@ export function Finance() {
             money(x.bal),
             money(x.extra),
             money(x.refund),
+            money(earned(x.b)),
+            money(x.b.paidFine || 0),
             <BookingBadge key={x.b.id} booking={x.b} />,
           ])}
         />

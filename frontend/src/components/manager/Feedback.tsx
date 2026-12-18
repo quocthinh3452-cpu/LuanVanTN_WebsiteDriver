@@ -1,4 +1,5 @@
 "use client";
+import { askReason } from "../shared/dialog";
 import { useState, type FormEvent } from "react";
 import type { BlacklistRecord } from "@/lib/types";
 import { EvidenceView } from "../shared/EvidenceView";
@@ -30,13 +31,20 @@ export function Feedback() {
   const [openBlacklist, setOpenBlacklist] = useState(false);
   const [reviewPage, setReviewPage] = useState(1);
 
-  const reviews = db.reviews;
+  const [filter, setFilter] = useState("all"),
+    [search, setSearch] = useState("");
+  const reviews = db.reviews
+    .filter((r) => {
+      const name = db.bookings.find((x) => x.id === r.bookingId)?.name || "";
+      return (
+        (filter === "all" || (filter === "waiting" ? !r.reply : !!r.reply)) &&
+        [name, r.bookingId, r.comment, r.reply].join(" ").toLowerCase().includes(search.trim().toLowerCase())
+      );
+    })
+    .sort((a, b) => Number(!!a.reply) - Number(!!b.reply));
   const totalReviewPages = Math.max(1, Math.ceil(reviews.length / REVIEWS_PER_PAGE));
   const safeReviewPage = Math.min(reviewPage, totalReviewPages);
-  const pagedReviews = reviews.slice(
-    (safeReviewPage - 1) * REVIEWS_PER_PAGE,
-    safeReviewPage * REVIEWS_PER_PAGE
-  );
+  const pagedReviews = reviews.slice((safeReviewPage - 1) * REVIEWS_PER_PAGE, safeReviewPage * REVIEWS_PER_PAGE);
 
   const customerIds = Array.from(new Set(db.bookings.map((b) => b.personId)));
   const branchBlacklist = db.blacklist.filter((x) => x.branchId === branchId);
@@ -85,73 +93,73 @@ export function Feedback() {
 
   function changeReviewPage(nextPage: number) {
     setReviewPage(nextPage);
-    document
-      .getElementById("danh-gia-khach-hang")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("danh-gia-khach-hang")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (
     <>
-      <Panel
-        title={`Blacklist của chi nhánh (${branchBlacklist.length})`}
-        subtitle="Mỗi bản ghi được đồng bộ sang màn hình Blacklist toàn hệ thống của Admin để quản lý tập trung."
-        action={
-          <FormPopup
-            inline
-            open={openBlacklist}
-            onOpenChange={setOpenBlacklist}
-            title="Thêm khách vào blacklist chi nhánh"
-            trigger="Thêm blacklist"
-          >
-            <form onSubmit={submitBlacklist} className="form-grid">
-              <Select
-                name="person"
-                label="Khách hàng"
-                options={opt(
-                  db.people.filter(
-                    (p) =>
-                      p.role === "customer" &&
-                      customerIds.includes(p.id) &&
-                      !db.blacklist.some((x) => x.personId === p.id && x.branchId === branchId)
-                  )
-                )}
-              />
-              <Textarea name="reason" label="Lý do vi phạm" required />
-              <Upload name="photo" label="Ảnh bằng chứng" required />
-              <FormActions label="Xác nhận Blacklist chi nhánh" />
-            </form>
-            <Notice type="warning">
-              Manager chỉ thao tác blacklist trong phạm vi chi nhánh. Admin sẽ nhìn thấy đầy đủ blacklist của
-              toàn hệ thống để rà soát, khóa và quản trị tập trung.
-            </Notice>
-          </FormPopup>
-        }
-      >
-        <DataTable
-          unit="khách"
-          headers={["Khách hàng", "SĐT", "Lý do", "Nguồn gửi lên Admin", "Bằng chứng", "Ngày", "Thao tác"]}
-          rows={branchBlacklist.map((x) => [
-            db.people.find((p) => p.id === x.personId)?.name || "—",
-            db.people.find((p) => p.id === x.personId)?.phone || "—",
-            x.reason,
-            "Chi nhánh → Admin",
-            x.evidence ? <EvidenceView key={x.id} role="manager" kind="blacklist" id={x.id} /> : "—",
-            dateOnly(x.createdAt),
-            <Button
-              key={x.id}
-              secondary
-              onClick={async () => {
-                const reason = prompt("Lý do gỡ blacklist?");
-                if (reason && command && (await command("blacklist-remove", { ...x, reason })))
-                  toast("Đã gỡ blacklist chi nhánh.");
-              }}
+      <details>
+        <summary>Quản lý blacklist chi nhánh ({branchBlacklist.length})</summary>
+        <Panel
+          title={`Blacklist của chi nhánh (${branchBlacklist.length})`}
+          subtitle="Mỗi bản ghi được đồng bộ sang màn hình Blacklist toàn hệ thống của Admin để quản lý tập trung."
+          action={
+            <FormPopup
+              inline
+              open={openBlacklist}
+              onOpenChange={setOpenBlacklist}
+              title="Thêm khách vào blacklist chi nhánh"
+              trigger="Thêm blacklist"
             >
-              Gỡ
-            </Button>,
-          ])}
-        />
-      </Panel>
-
+              <form onSubmit={submitBlacklist} className="form-grid">
+                <Select
+                  name="person"
+                  label="Khách hàng"
+                  options={opt(
+                    db.people.filter(
+                      (p) =>
+                        p.role === "customer" &&
+                        customerIds.includes(p.id) &&
+                        !db.blacklist.some((x) => x.personId === p.id && x.branchId === branchId),
+                    ),
+                  )}
+                />
+                <Textarea name="reason" label="Lý do vi phạm" required />
+                <Upload name="photo" label="Ảnh bằng chứng" required />
+                <FormActions label="Xác nhận Blacklist chi nhánh" />
+              </form>
+              <Notice type="warning">
+                Manager chỉ thao tác blacklist trong phạm vi chi nhánh. Admin sẽ nhìn thấy đầy đủ blacklist của toàn
+                hệ thống để rà soát, khóa và quản trị tập trung.
+              </Notice>
+            </FormPopup>
+          }
+        >
+          <DataTable
+            unit="khách"
+            headers={["Khách hàng", "SĐT", "Lý do", "Nguồn gửi lên Admin", "Bằng chứng", "Ngày", "Thao tác"]}
+            rows={branchBlacklist.map((x) => [
+              db.people.find((p) => p.id === x.personId)?.name || "—",
+              db.people.find((p) => p.id === x.personId)?.phone || "—",
+              x.reason,
+              "Chi nhánh → Admin",
+              x.evidence ? <EvidenceView key={x.id} role="manager" kind="blacklist" id={x.id} /> : "—",
+              dateOnly(x.createdAt),
+              <Button
+                key={x.id}
+                secondary
+                onClick={async () => {
+                  const reason = await askReason("Lý do gỡ blacklist?");
+                  if (reason && command && (await command("blacklist-remove", { ...x, reason })))
+                    toast("Đã gỡ blacklist chi nhánh.");
+                }}
+              >
+                Gỡ
+              </Button>,
+            ])}
+          />
+        </Panel>
+      </details>
       <section id="danh-gia-khach-hang" style={{ marginTop: 20 }}>
         <div className="result-line" style={{ marginBottom: 12 }}>
           <b>
@@ -161,6 +169,28 @@ export function Feedback() {
           <span>Hiển thị {REVIEWS_PER_PAGE} đánh giá mỗi trang</span>
         </div>
 
+        <div className="review-tools">
+          <input
+            placeholder="Tìm khách, mã đơn, nội dung…"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setReviewPage(1);
+            }}
+          />
+          <select
+            aria-label="Trạng thái phản hồi"
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setReviewPage(1);
+            }}
+          >
+            <option value="all">Tất cả · Chưa trả lời trước</option>
+            <option value="waiting">Chờ trả lời ({db.reviews.filter((r) => !r.reply).length})</option>
+            <option value="done">Đã phản hồi</option>
+          </select>
+        </div>
         <div className="review-manage">
           {reviews.length === 0 ? (
             <Empty
@@ -173,7 +203,7 @@ export function Feedback() {
               return (
                 <Panel
                   key={r.id}
-                  title={`Đánh giá đơn #${r.bookingId}`}
+                  title={`${r.reply ? "Đã phản hồi" : "Chờ trả lời"} · Đơn #${r.bookingId}`}
                   subtitle={`${b?.name || "Khách hàng"} · ${r.stars}/5 sao`}
                   action={
                     <FormPopup
@@ -200,10 +230,13 @@ export function Feedback() {
                         }}
                       >
                         <label className="field">
-                          Nội dung trả lời
+                          {b?.name} · {r.stars}/5 — {r.comment}
                           <textarea
                             value={reply[r.id] ?? r.reply ?? ""}
                             onChange={(e) => setReply((a) => ({ ...a, [r.id]: e.target.value }))}
+                            required
+                            maxLength={1000}
+                            rows={5}
                             placeholder="Phản hồi khách hàng..."
                           />
                         </label>

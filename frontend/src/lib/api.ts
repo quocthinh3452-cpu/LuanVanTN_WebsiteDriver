@@ -4,15 +4,12 @@ export function makeBasicAuth(phone: string, password: string) {
   return "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode(`${phone}:${password}`)));
 }
 
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit & { authHeader?: string } = {}
-): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit & { authHeader?: string } = {}): Promise<T> {
   const { authHeader, headers, ...rest } = options;
   const res = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: {
-      ...(rest.body instanceof FormData ? {} : {"Content-Type": "application/json"}),
+      ...(rest.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(authHeader ? { Authorization: authHeader } : {}),
       ...(headers || {}),
     },
@@ -45,13 +42,13 @@ export interface ApiBranch {
 // [MỚI] Kiểu dữ liệu khớp với record OcrResult trả về từ FptAiOcrService ở Backend
 export interface ApiOcrResult {
   type: "cccd" | "gplx";
-  idNumber: string;      // Số CCCD (12 số) hoặc số GPLX
-  fullName: string;      // Họ tên trên giấy tờ
-  dob: string;           // Ngày sinh (yyyy-MM-dd)
-  expiryDate: string;    // Ngày hết hạn (yyyy-MM-dd, dùng cho GPLX)
-  licenseClass: string;  // Hạng GPLX đã chuẩn hóa (B, B1, C, D)
-  address: string;       // Địa chỉ trên giấy tờ
-  demoMode: boolean;     // true nếu backend đang bật fpt.ai.demo-mode: true
+  idNumber: string; // Số CCCD (12 số) hoặc số GPLX
+  fullName: string; // Họ tên trên giấy tờ
+  dob: string; // Ngày sinh (yyyy-MM-dd)
+  expiryDate: string; // Ngày hết hạn (yyyy-MM-dd, dùng cho GPLX)
+  licenseClass: string; // Hạng GPLX đã chuẩn hóa (B, B1, C, D)
+  address: string; // Địa chỉ trên giấy tờ
+  demoMode: boolean; // true nếu backend đang bật fpt.ai.demo-mode: true
 }
 
 export const tnDriveApi = {
@@ -59,14 +56,18 @@ export const tnDriveApi = {
   branches: () => apiFetch<ApiBranch[]>("/api/public/branches"),
   availableVehicles: (branchId: number, from: string, to: string) =>
     apiFetch<any[]>(
-      `/api/public/vehicles/available?branchId=${branchId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+      `/api/public/vehicles/available?branchId=${branchId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     ),
   register: (name: string, phone: string, password: string) =>
     apiFetch<{ customerId: number }>("/api/public/register", {
       method: "POST",
       body: JSON.stringify({ name, phone, password }),
     }),
-  quickBookingWithFile: (body:FormData)=>apiFetch<{bookingId:number;total:number;deposit:number;expiresAt:string;licensePhotoUrl:string}>("/api/public/quick-booking",{method:"POST",body}),
+  quickBookingWithFile: (body: FormData) =>
+    apiFetch<{ bookingId: number; total: number; deposit: number; expiresAt: string; licensePhotoUrl: string }>(
+      "/api/public/quick-booking",
+      { method: "POST", body },
+    ),
   quickBooking: (payload: {
     name: string;
     phone: string;
@@ -81,7 +82,7 @@ export const tnDriveApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
-      }
+      },
     ),
 
   // Auth & Profile (chi dung SDT)
@@ -95,13 +96,13 @@ export const tnDriveApi = {
 
   initialPassword: (authHeader: string, id: number) =>
     apiFetch<{ password: string }>(`/api/admin/employees/${id}/initial-password`, {
-      authHeader, cache: "no-store",
+      authHeader,
+      cache: "no-store",
     }),
 
   // Customer
   myBookings: (authHeader: string) => apiFetch<any[]>("/api/customer/bookings", { authHeader }),
-  myBookingDetails: (authHeader: string) =>
-    apiFetch<any[]>("/api/customer/bookings/detail", { authHeader }),
+  myBookingDetails: (authHeader: string) => apiFetch<any[]>("/api/customer/bookings/detail", { authHeader }),
 
   // [MỚI] Gửi ảnh CCCD mặt trước ("cccd") hoặc ảnh GPLX ("gplx") lên Backend để quét OCR
   scanKycDocument: (authHeader: string, type: "cccd" | "gplx", file: File) => {
@@ -115,7 +116,7 @@ export const tnDriveApi = {
     });
   },
 
-    myKyc: (authHeader: string) =>
+  myKyc: (authHeader: string) =>
     apiFetch<{
       exists: boolean;
       soCccd?: string;
@@ -139,27 +140,42 @@ export const tnDriveApi = {
       anhCccdSauUrl: string;
       anhGplxUrl: string;
       hangGplx?: string;
-    }
+    },
   ) =>
     apiFetch<{ status: string }>("/api/customer/kyc", {
       method: "POST",
       authHeader,
       body: JSON.stringify(payload),
     }),
-  holdBooking: (authHeader: string, vehicleId: number, from: string, to: string, voucherCode?: string) =>
+  holdBooking: (
+    authHeader: string,
+    vehicleId: number,
+    from: string,
+    to: string,
+    voucherCode?: string,
+    driver = false,
+    extras: string[] = [],
+  ) =>
     apiFetch<{ bookingId: number; total: number; deposit: number; expiresAt: string }>(
       "/api/customer/bookings/holds",
       {
         method: "POST",
         authHeader,
-        body: JSON.stringify({ vehicleId, from, to, voucherCode }),
-      }
+        body: JSON.stringify({ vehicleId, from, to, voucherCode, driver, extras }),
+      },
     ),
-  payDeposit: (authHeader: string, bookingId: number, method: string, txCode: string) =>
+  payDeposit: (
+    authHeader: string,
+    bookingId: number,
+    method: string,
+    txCode: string,
+    contract: string,
+    agreed: boolean,
+  ) =>
     apiFetch<{ bookingId: number; status: string }>(`/api/customer/bookings/${bookingId}/deposit`, {
       method: "POST",
       authHeader,
-      body: JSON.stringify({ method, txCode }),
+      body: JSON.stringify({ method, txCode, contract, agreed }),
     }),
   cancelBooking: (authHeader: string, bookingId: number) =>
     apiFetch<{ bookingId: number; status: string }>(`/api/customer/bookings/${bookingId}/cancel`, {
@@ -169,7 +185,7 @@ export const tnDriveApi = {
   reviewTrip: (
     authHeader: string,
     bookingId: number,
-    payload: { rating: number; comment?: string; photoUrl?: string; photoUrls?: string[] }
+    payload: { rating: number; comment?: string; photoUrl?: string; photoUrls?: string[] },
   ) =>
     apiFetch<{ bookingId: number; rating: number }>(`/api/customer/bookings/${bookingId}/review`, {
       method: "POST",
@@ -199,7 +215,7 @@ export const tnDriveApi = {
   checkIn: (
     authHeader: string,
     bookingId: number,
-    payload: { soKm: number; nhienLieu: number; collectedBalance: number; photoUrl: string }
+    payload: { soKm: number; nhienLieu: number; collectedBalance: number; photoUrl: string },
   ) =>
     apiFetch<any>(`/api/staff/bookings/${bookingId}/checkin`, {
       method: "POST",
@@ -214,10 +230,11 @@ export const tnDriveApi = {
       nhienLieu: number;
       returnAt: string;
       damage: boolean;
+      damageId?: number;
       extraFee: number;
       refund: number;
       photoUrl: string;
-    }
+    },
   ) =>
     apiFetch<any>(`/api/staff/bookings/${bookingId}/checkout`, {
       method: "POST",
@@ -227,15 +244,15 @@ export const tnDriveApi = {
   updateVehicleCondition: (
     authHeader: string,
     vehicleId: number,
-    payload: { status: string; soKm: number; nhienLieu: number; reason?: string; photoUrl?: string }
+    payload: { status: string; soKm: number; nhienLieu: number; reason?: string; photoUrl?: string },
   ) =>
     apiFetch<any>(`/api/staff/vehicles/${vehicleId}/condition`, {
       method: "PATCH",
       authHeader,
       body: JSON.stringify(payload),
     }),
-    // Chatbot (Khach vang lai & Khach da dang nhap)
-    publicChatConfig: () =>
+  // Chatbot (Khach vang lai & Khach da dang nhap)
+  publicChatConfig: () =>
     apiFetch<{
       enabled: boolean;
       model: string;
@@ -245,16 +262,14 @@ export const tnDriveApi = {
 
   publicChat: (message: string) =>
     apiFetch<{ reply: string; requireLogin: boolean; mode: string }>("/api/public/chat", {
+            signal: AbortSignal.timeout(13000),
       method: "POST",
       body: JSON.stringify({ message }),
     }),
 
-  customerChat: (
-    authHeader: string,
-    message: string,
-    history: Array<{ role: "user" | "bot"; text: string }>
-  ) =>
+  customerChat: (authHeader: string, message: string, history: Array<{ role: "user" | "bot"; text: string }>) =>
     apiFetch<{ reply: string; requireLogin: boolean; mode: string }>("/api/customer/chat", {
+      signal: AbortSignal.timeout(13000),
       method: "POST",
       authHeader,
       body: JSON.stringify({ message, history }),

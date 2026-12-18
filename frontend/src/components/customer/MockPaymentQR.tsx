@@ -40,17 +40,11 @@ export function MockPaymentQR({ method, bookingId, amount }: MockPaymentQRProps)
           lineHeight: 0,
         }}
       >
-        <QRCodeSVG
-          value={qrPayload}
-          size={180}
-          level="M"
-          fgColor={accent}
-          bgColor="#ffffff"
-        />
+        <QRCodeSVG value={qrPayload} size={180} level="M" fgColor={accent} bgColor="#ffffff" />
       </div>
 
       <b style={{ color: accent }}>
-        {label} · Giao dịch cọc 30% ({roundedAmount.toLocaleString("vi-VN")} ₫)
+        {label} · Giao dịch cọc ({roundedAmount.toLocaleString("vi-VN")} ₫)
       </b>
       <span style={{ fontSize: 13, color: "#64748b" }}>
         Mã QR mô phỏng để kiểm thử — không chuyển tiền qua cổng thanh toán.

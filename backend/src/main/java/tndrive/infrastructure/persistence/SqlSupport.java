@@ -22,7 +22,7 @@ abstract class SqlSupport {
     static Long optionalId(Map<String,Object> p,String k){return s(p,k).isEmpty()?null:id(p,k);}
     static String key(String prefix,Object n){return n==null?"":prefix+n;}
     static void check(boolean ok,String msg){if(!ok)throw new IllegalArgumentException(msg);}
-    static LocalDateTime date(Map<String,Object> p,String k){String v=s(p,k);try{return OffsetDateTime.parse(v).atZoneSameInstant(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDateTime();}catch(Exception e){try{return LocalDateTime.parse(v);}catch(Exception x){throw new IllegalArgumentException("Thời gian không hợp lệ: "+k);}}}
+    static LocalDateTime date(Map<String,Object> p,String k){String v=time(p.get(k));try{return OffsetDateTime.parse(v).atZoneSameInstant(ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDateTime();}catch(Exception e){try{return LocalDateTime.parse(v);}catch(Exception x){throw new IllegalArgumentException("Thời gian không hợp lệ: "+k);}}}
     static String time(Object v){return v==null?"":v.toString().replace(' ','T');}
     static String phone(Map<String,Object> p){String v=req(p,"phone",15);check(v.matches("0[0-9]{9,10}"),"Số điện thoại không hợp lệ");return v;}
     static String url(Map<String,Object> p,String k,boolean required){String v=s(p,k);check((!required&&v.isEmpty())||(v.startsWith("https://")&&v.length()<=500),"Cần URL HTTPS hợp lệ: "+k);return v;}

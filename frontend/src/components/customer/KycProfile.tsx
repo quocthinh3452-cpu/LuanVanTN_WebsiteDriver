@@ -47,7 +47,7 @@ export function KycProfile() {
           phone: person.phone,
           ccidMasked: cccd ? "********" + cccd.slice(-4) : "Đã nộp",
           licenseMasked: gplx ? "******" + gplx.slice(-4) : "Đã nộp",
-          licenseClass: res.hangGplx || "B",
+          licenseClass: res.hangGplx || "Chưa khai báo",
           expiresAt: res.ngayHetHanGplx || "",
           ccidPhoto: res.anhCccdTruocUrl || "",
           licensePhoto: res.anhGplxUrl || "",
@@ -105,10 +105,7 @@ export function KycProfile() {
 
   function fillFormField(fieldName: string, value: string) {
     if (!value || !formRef.current) return;
-    const element = formRef.current.elements.namedItem(fieldName) as
-      | HTMLInputElement
-      | HTMLSelectElement
-      | null;
+    const element = formRef.current.elements.namedItem(fieldName) as HTMLInputElement | HTMLSelectElement | null;
     if (element) {
       element.value = value;
     }
@@ -136,10 +133,7 @@ export function KycProfile() {
     }
 
     scanningRef.current = true;
-    showOcrBanner(
-      `Đang quét OCR ảnh ${docType === "cccd" ? "CCCD mặt trước" : "GPLX"}...`,
-      "info"
-    );
+    showOcrBanner(`Đang quét OCR ảnh ${docType === "cccd" ? "CCCD mặt trước" : "GPLX"}...`, "info");
 
     try {
       const res = await tnDriveApi.scanKycDocument(authHeader, docType, file);
@@ -150,25 +144,25 @@ export function KycProfile() {
           res.demoMode
             ? `Đã quét thử (Demo) CCCD: ${res.idNumber}. Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`
             : `Đã tự động điền số CCCD (${res.idNumber}). Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`,
-          "success"
+          "success",
         );
       } else {
         fillFormField("license", res.idNumber);
         fillFormField("expiry", res.expiryDate);
-        if (["B", "B1", "C", "D"].includes(res.licenseClass)) {
+        if (["B", "B1", "B2", "C", "C1", "D", "D1", "D2", "E"].includes(res.licenseClass)) {
           fillFormField("class", res.licenseClass);
         }
         showOcrBanner(
           res.demoMode
             ? `Đã quét thử (Demo) GPLX: ${res.idNumber}. Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`
             : `Đã tự động điền thông tin GPLX (${res.idNumber}). Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`,
-          "success"
+          "success",
         );
       }
     } catch (err: any) {
       showOcrBanner(
         err?.message || "Không nhận diện được chữ từ ảnh, bạn có thể nhập thông tin thủ công.",
-        "warning"
+        "warning",
       );
     } finally {
       scanningRef.current = false;
@@ -189,8 +183,14 @@ export function KycProfile() {
       gpPhoto = getPhoto(f, "gpPhoto"),
       backPhoto = getPhoto(f, "backPhoto");
 
-    if (!/^\d{12}$/.test(ccid) || !license || !className || new Date(expiry).getTime() < Date.now()) {
-      toast("CCCD phải đủ 12 số, GPLX và ngày hết hạn phải hợp lệ.", "bad");
+    if (
+      !/^\d{12}$/.test(ccid) ||
+      !/^[A-Za-z0-9]{6,20}$/.test(license) ||
+      !className ||
+      !expiry ||
+      new Date(expiry + "T23:59:59").getTime() < Date.now()
+    ) {
+      toast("CCCD phải đủ 12 số, GPLX từ 6 đến 20 chữ hoặc số và ngày hết hạn phải hợp lệ.", "bad");
       return;
     }
     if (!isImage(ccPhoto) || !isImage(gpPhoto) || !isImage(backPhoto)) {
@@ -355,7 +355,10 @@ export function KycProfile() {
                 name="class"
                 label="Hạng GPLX"
                 required
-                options={["B", "B1", "C", "D"].map((x) => ({ value: x, label: "Hạng " + x }))}
+                options={["B", "B1", "B2", "C", "C1", "D", "D1", "D2", "E"].map((x) => ({
+                  value: x,
+                  label: "Hạng " + x,
+                }))}
               />
               <Field name="expiry" label="Ngày hết hạn GPLX" type="date" required />
               <Upload name="ccPhoto" label="Ảnh CCCD mặt trước (Tự động đọc số CCCD)" required />

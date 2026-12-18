@@ -1,4 +1,5 @@
 "use client";
+import { askConfirm } from "../shared/dialog";
 import { useState, type FormEvent } from "react";
 import type { Shift } from "@/lib/types";
 import { useScope, str, opt } from "../shared/helpers";
@@ -29,7 +30,9 @@ export function ManagerShifts() {
       toast("Ca trực không được vượt quá 16 giờ.", "bad");
       return;
     }
-    if (db.shifts.some((s) => s.id !== editing?.id && s.personId === personId && overlaps(start, end, s.start, s.end))) {
+    if (
+      db.shifts.some((s) => s.id !== editing?.id && s.personId === personId && overlaps(start, end, s.start, s.end))
+    ) {
       toast("Nhân viên đã có ca trùng thời gian.", "bad");
       return;
     }
@@ -69,7 +72,13 @@ export function ManagerShifts() {
           }}
         >
           <form key={editing?.id || "new"} onSubmit={submit} className="form-grid">
-            <Select name="personId" label="Nhân viên chi nhánh" options={opt(staff)} defaultValue={editing?.personId} required />
+            <Select
+              name="personId"
+              label="Nhân viên chi nhánh"
+              options={opt(staff)}
+              defaultValue={editing?.personId}
+              required
+            />
             <Field
               name="start"
               label="Bắt đầu ca"
@@ -112,7 +121,10 @@ export function ManagerShifts() {
                 label="Xóa ca chưa bắt đầu"
                 destructive
                 onClick={async () => {
-                  if (confirm("Xóa ca trực chưa bắt đầu?") && (await mutate((d) => ({ ...d, shifts: d.shifts.filter((s) => s.id !== x.id) }))))
+                  if (
+                    (await askConfirm("Xóa ca trực chưa bắt đầu?")) &&
+                    (await mutate((d) => ({ ...d, shifts: d.shifts.filter((s) => s.id !== x.id) })))
+                  )
                     toast("Đã xóa ca trực.");
                 }}
               />

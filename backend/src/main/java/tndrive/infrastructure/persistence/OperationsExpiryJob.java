@@ -8,6 +8,12 @@ public class OperationsExpiryJob {
     public OperationsExpiryJob(JdbcTemplate jdbc){this.jdbc=jdbc;}
     @Scheduled(fixedDelay=60000)
     public void expire(){
+        jdbc.update("""
+            UPDATE xe x JOIN lich_bao_duong m USING(ma_xe)
+            SET x.trang_thai='bao_duong',m.trang_thai='dang_lam'
+            WHERE m.trang_thai IN ('du_kien','dang_lam') AND m.bat_dau<=NOW()
+            AND x.trang_thai IN ('san_sang','can_ve_sinh','bao_duong')
+            """);
         jdbc.update("UPDATE don_thue SET trang_thai='da_huy' WHERE trang_thai='cho_coc' AND gio_giu_cho_den<=NOW()");
         jdbc.update("""
             UPDATE don_thue d JOIN cau_hinh_he_thong c ON c.ma_cau_hinh=1

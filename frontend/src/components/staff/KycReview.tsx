@@ -18,17 +18,7 @@ import {
   ActionIcon,
   Pill,
 } from "../shared/UI";
-import {
-  available,
-  bookingTotal,
-  dateOnly,
-  getPhoto,
-  isImage,
-  makeId,
-  money,
-  nowValue,
-  phoneValid,
-} from "@/lib/rules";
+import { dt, bookingTotal, dateOnly, getPhoto, isImage, makeId, money, nowValue, phoneValid } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
 import { apiFetch, tnDriveApi } from "@/lib/api";
 
@@ -36,7 +26,7 @@ export function mergeStaffApiBookings(
   prev: Database,
   rows: any[],
   currentStaffId: string,
-  branchId: string
+  branchId: string,
 ): Database {
   const statusMap: Record<string, Booking["status"]> = {
     cho_coc: "holding",
@@ -55,7 +45,7 @@ export function mergeStaffApiBookings(
   let nextPeople = [...prev.people];
   let nextVehicles = [...prev.vehicles];
   let nextKycs = [...prev.kycs];
-  let nextTasks = [...prev.tasks];
+  let nextTasks = prev.tasks.filter((t) => t.branchId !== branchId);
   const apiBookings: Booking[] = [];
 
   for (const r of rows) {
@@ -96,7 +86,7 @@ export function mergeStaffApiBookings(
                 fuel: Number(r.vehicleFuel ?? v.fuel),
                 status: carStatus,
               }
-            : v
+            : v,
         );
       } else {
         nextVehicles.unshift({
@@ -122,9 +112,7 @@ export function mergeStaffApiBookings(
         ccidMasked: cccd ? "********" + cccd.slice(-4) : "Đã nộp",
         licenseMasked: gplx ? "******" + gplx.slice(-4) : "Đã nộp",
         licenseClass: r.licenseClass || "Chưa khai báo",
-        expiresAt: r.gplxExpiry
-          ? String(r.gplxExpiry)
-          : new Date(Date.now() + 365 * 86400000).toISOString(),
+        expiresAt: r.gplxExpiry ? String(r.gplxExpiry) : "",
         ccidPhoto: r.cccdPhoto || "",
         licensePhoto: r.gplxPhoto || "",
         status: kycMap[r.kycStatus],
@@ -141,6 +129,8 @@ export function mergeStaffApiBookings(
     const oldBooking = prev.bookings.find((b) => b.id === bookingId);
 
     apiBookings.push({
+      assignedStaffId: r.staffId ? "u" + r.staffId : undefined,
+      assignedDriverId: r.driverId ? "u" + r.driverId : undefined,
       id: bookingId,
       branchId,
       vehicleId,
@@ -186,11 +176,12 @@ export function mergeStaffApiBookings(
           : oldBooking?.checkout,
     });
 
-    if (mappedStatus === "kyc-approved" && !nextTasks.some((t) => t.bookingId === bookingId)) {
+    if (r.staffId && ["kyc-approved", "rented"].includes(mappedStatus)) {
       nextTasks.push({
         id: makeId("TASK"),
         bookingId,
-        staffId: currentStaffId,
+        staffId: "u" + r.staffId,
+        driverId: r.driverId ? "u" + r.driverId : undefined,
         branchId,
         status: "assigned",
       });
@@ -198,7 +189,7 @@ export function mergeStaffApiBookings(
   }
 
   const localOnly = prev.bookings.filter(
-    (b) => b.branchId && b.branchId !== branchId && !apiBookings.some((a) => a.id === b.id)
+    (b) => b.branchId && b.branchId !== branchId && !apiBookings.some((a) => a.id === b.id),
   );
   return {
     ...prev,
@@ -212,7 +203,7 @@ export function mergeStaffApiBookings(
 
 export function StaffKYC() {
   const { db, bookings, cars, session, branchId, mutate, toast } = useScope("staff");
-  const { authHeader } = useStore();
+  const { authHeader, publicVehicles } = useStore();
   const pending = bookings.filter((b) => b.status === "deposited" && /^\d+$/.test(b.id));
   const [id, setId] = useState(""),
     [reason, setReason] = useState(""),
@@ -280,13 +271,44 @@ export function StaffKYC() {
   }, [authHeader, b?.id, docVersion]);
 
   const documentsReady = ["front", "back", "license"].every((key) => loadedDocs[key]);
-  const carsReady = cars.filter((v) => v.status === "ready");
+  const [terms,setTerms]=useState("");
+  const [attempt,reloadTerms]=useState(0);
+  useEffect(()=>{
+    setTerms("");
+    if(!openWalkin || !authHeader)return;
+    const ctrl=new AbortController();
+    apiFetch<{terms:string}>("/api/staff/terms?branchId="+Number(branchId.slice(1)),{authHeader,signal:ctrl.signal,cache:"no-store"})
+      .then(r=>{if(!ctrl.signal.aborted)setTerms(r.terms)})
+      .catch(()=>{if(!ctrl.signal.aborted)toast("Chưa tải được hợp đồng.","bad")});
+    return ()=>ctrl.abort();
+  },[attempt,openWalkin,branchId,authHeader]);
+  const carsReady = (publicVehicles || []).filter((v) => v.branchId === branchId && v.status === "ready");
   const selectedCar = carsReady.find((v) => v.id === walkinCar) || carsReady[0];
   const inRange =
     !!selectedCar &&
-    new Date(walkinStart).getTime() >= Date.now() - 15 * 60000 &&
+    new Date(walkinStart).getTime() > Date.now() &&
     new Date(walkinEnd).getTime() > new Date(walkinStart).getTime();
-  const carFree = !!selectedCar && inRange && available(db, selectedCar, walkinStart, walkinEnd);
+  const [availableIds, setAvailableIds] = useState<string[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setAvailableIds(null);
+    if (openWalkin && inRange)
+      tnDriveApi
+        .availableVehicles(Number(branchId.slice(1)), walkinStart, walkinEnd)
+        .then((rows) => {
+          if (live) setAvailableIds(rows.map((x) => "v" + x.id));
+        })
+        .catch((e) => {
+          if (live) {
+            setAvailableIds([]);
+            toast(e.message, "bad");
+          }
+        });
+    return () => {
+      live = false;
+    };
+  }, [openWalkin, inRange, branchId, walkinStart, walkinEnd]);
+  const carFree = !!selectedCar && inRange && !!availableIds?.includes(selectedCar.id);
   const quote =
     selectedCar && inRange
       ? bookingTotal(selectedCar.pricePerDay, walkinStart, walkinEnd, walkinService, [])
@@ -319,8 +341,8 @@ export function StaffKYC() {
       toast("CCCD phải có 12 số; GPLX từ 6–20 chữ/số.", "bad");
       return;
     }
-    if (!licenseClass || !expires || new Date(expires + "T23:59:59").getTime() <= Date.now()) {
-      toast("Cần hạng GPLX và ngày hết hạn còn hiệu lực.", "bad");
+    if (!licenseClass || !expires || expires < walkinEnd.slice(0, 10)) {
+      toast("GPLX phải còn hiệu lực đến ngày trả xe.", "bad");
       return;
     }
     if (!isImage(ccidPhoto) || !isImage(licensePhoto) || !isImage(backPhoto)) {
@@ -331,20 +353,7 @@ export function StaffKYC() {
       toast("Chỉ tạo đơn chờ KYC sau khi nhân viên xác nhận đã thu cọc tại quầy.", "bad");
       return;
     }
-    const existing = db.people.find((p) => p.phone === phone);
-    if (existing && existing.role !== "customer") {
-      toast("Số điện thoại thuộc tài khoản nội bộ, không được tạo đơn khách hàng.", "bad");
-      return;
-    }
-    if (existing && (!existing.active || db.blacklist.some((x) => x.personId === existing.id))) {
-      toast("Khách thuộc diện hạn chế hoặc tài khoản đã bị khóa.", "bad");
-      return;
-    }
-    if (existing && existing.name.trim().toLocaleLowerCase("vi") !== name.trim().toLocaleLowerCase("vi")) {
-      toast("Số điện thoại đã đăng ký bằng tên khác. Cần đối chiếu đúng chủ tài khoản.", "bad");
-      return;
-    }
-    if (!authHeader || busy) return;
+    if (!authHeader || busy || !terms) return;
     setBusy(true);
     try {
       const [front, back, licenseUrl] = await Promise.all([
@@ -352,31 +361,30 @@ export function StaffKYC() {
         uploadImage(authHeader, backPhoto!, "kyc"),
         uploadImage(authHeader, licensePhoto!, "kyc"),
       ]);
-      const result = await apiFetch<{ bookingId: number; total: number; deposit: number }>(
-        "/api/staff/walk-in",
-        {
-          method: "POST",
-          authHeader,
-          body: JSON.stringify({
-            name,
-            phone,
-            vehicleId: Number(selectedCar.id.slice(1)),
-            from: walkinStart,
-            to: walkinEnd,
-            service: walkinService,
-            ccid,
-            license,
-            licenseClass,
-            expiry: expires,
-            front,
-            back,
-            licensePhoto: licenseUrl,
-            method,
-            depositPaid,
-            confirmedDeposit: Math.round((quote.raw * (db.settings.depositPercent ?? 30)) / 100),
-          }),
-        }
-      );
+      const result = await apiFetch<{ bookingId: number; total: number; deposit: number }>("/api/staff/walk-in", {
+        method: "POST",
+        authHeader,
+        body: JSON.stringify({
+          name,
+          phone,
+          vehicleId: Number(selectedCar.id.slice(1)),
+          from: walkinStart,
+          to: walkinEnd,
+          service: walkinService,
+          ccid,
+          license,
+          licenseClass,
+          expiry: expires,
+          front,
+          back,
+          licensePhoto: licenseUrl,
+          method,
+          terms,
+          agreed: f.get("agreed") === "on",
+          depositPaid,
+          confirmedDeposit: Math.round((quote.raw * (db.settings.depositPercent ?? 30)) / 100),
+        }),
+      });
       const rows = await tnDriveApi.staffBookings(authHeader, Number(branchId.slice(1)));
       mutate((d) => mergeStaffApiBookings(d, rows, session?.personId || "", branchId));
       setId(String(result.bookingId));
@@ -386,6 +394,7 @@ export function StaffKYC() {
       form.reset();
       setOpenWalkin(false);
     } catch (err) {
+      reloadTerms(x=>x+1);
       toast(err instanceof Error ? err.message : "Không lập được đơn tại quầy", "bad");
     } finally {
       setBusy(false);
@@ -423,38 +432,21 @@ export function StaffKYC() {
         toast("Thiếu CCCD hoặc GPLX; không thể duyệt.", "bad");
         return;
       }
-      if (new Date(k.expiresAt).getTime() <= Date.now()) {
-        toast("GPLX hết hạn.", "bad");
+      if (!k.expiresAt || new Date(k.expiresAt).getTime() < new Date(b.end).setHours(0, 0, 0, 0)) {
+        toast("GPLX phải còn hiệu lực đến ngày trả xe.", "bad");
         return;
       }
 
       setBusy(true);
       try {
-        if (!authHeader || numericCustomerId <= 0)
-          throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
+        if (!authHeader || numericCustomerId <= 0) throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
         await tnDriveApi.approveKyc(authHeader, numericCustomerId, numericBranchId);
         mutate((d) => ({
           ...d,
-          bookings: d.bookings.map((x) =>
-            x.id === b.id ? { ...x, status: "kyc-approved" as const } : x
-          ),
-          kycs: d.kycs.map((x) =>
-            x.id === k.id ? { ...x, status: "approved" as const, reason: "" } : x
-          ),
-          tasks: !d.tasks.some((t) => t.bookingId === b.id)
-            ? [
-                ...d.tasks,
-                {
-                  id: makeId("TASK"),
-                  bookingId: b.id,
-                  staffId: currentStaff,
-                  branchId,
-                  status: "assigned" as const,
-                },
-              ]
-            : d.tasks,
+          bookings: d.bookings.map((x) => (x.id === b.id ? { ...x, status: "kyc-approved" as const } : x)),
+          kycs: d.kycs.map((x) => (x.id === k.id ? { ...x, status: "approved" as const, reason: "" } : x)),
         }));
-        toast("Đã phê duyệt hồ sơ KYC. Đơn sẵn sàng bàn giao xe (Check-in).");
+        toast("Đã phê duyệt hồ sơ KYC. Chờ quản lý phân công nhân viên giao xe.");
         setId("");
       } catch (err: any) {
         toast(err?.message || "Phê duyệt KYC thất bại.", "bad");
@@ -468,13 +460,12 @@ export function StaffKYC() {
       }
       setBusy(true);
       try {
-        if (!authHeader || numericCustomerId <= 0)
-          throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
+        if (!authHeader || numericCustomerId <= 0) throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
         await tnDriveApi.rejectKyc(authHeader, numericCustomerId, numericBranchId, reason.trim());
         mutate((d) => ({
           ...d,
           kycs: d.kycs.map((x) =>
-            x.id === k.id ? { ...x, status: "rejected" as const, reason: reason.trim() } : x
+            x.id === k.id ? { ...x, status: "rejected" as const, reason: reason.trim() } : x,
           ),
         }));
         toast("Đã từ chối hồ sơ KYC. Đơn thuê được giữ cọc để chờ khách bổ sung giấy tờ.");
@@ -492,7 +483,7 @@ export function StaffKYC() {
     <>
       <Panel
         title="Tạo đơn thuê nhanh tại quầy — khách đến trực tiếp"
-        subtitle="Nhân viên nhập thông tin, nhận giấy tờ và xác nhận thu cọc 30% tại quầy để chuyển sang thẩm định KYC."
+        subtitle="Nhân viên nhập thông tin, nhận giấy tờ và xác nhận thu cọc tại quầy để chuyển sang thẩm định KYC."
         action={
           <FormPopup
             inline
@@ -502,11 +493,11 @@ export function StaffKYC() {
             trigger="Thêm đơn tại quầy"
           >
             <Notice>
-              Chỉ lấy xe thuộc chi nhánh đang phụ trách, có lịch trống. Đơn này không bắt khách tự đặt online.
+              Khách cần có tài khoản đang hoạt động. Đối chiếu tên, điện thoại và giấy tờ trước khi xác nhận cọc.
             </Notice>
             <form onSubmit={createWalkin} className="form-grid">
               <Field name="customerName" label="Họ tên khách hàng" required />
-              <Field name="customerPhone" label="Số điện thoại khách (để liên hệ và gửi SMS)" required />
+              <Field name="customerPhone" label="Số điện thoại đã đăng ký" required />
               <label className="field">
                 Xe tại chi nhánh
                 <select value={selectedCar?.id || ""} onChange={(e) => setWalkinCar(e.target.value)} required>
@@ -553,6 +544,11 @@ export function StaffKYC() {
                 options={[
                   { value: "B", label: "B" },
                   { value: "B1", label: "B1" },
+                  { value: "B2", label: "B2" },
+                  { value: "D", label: "D" },
+                  { value: "D1", label: "D1" },
+                  { value: "D2", label: "D2" },
+                  { value: "E", label: "E" },
                   { value: "C1", label: "C1" },
                   { value: "C", label: "C" },
                 ]}
@@ -575,16 +571,34 @@ export function StaffKYC() {
                     ? "Xe khả dụng trong khoảng đã chọn"
                     : "Xe không khả dụng hoặc khoảng thời gian chưa hợp lệ"}{" "}
                   · Tổng tiền: <b>{money(quote?.raw || 0)}</b> · Cọc {db.settings.depositPercent ?? 30}%:{" "}
-                  <b>{money(Math.round(((quote?.raw || 0) * (db.settings.depositPercent ?? 30)) / 100))}</b> ·
-                  Còn lại:{" "}
+                  <b>{money(Math.round(((quote?.raw || 0) * (db.settings.depositPercent ?? 30)) / 100))}</b> · Còn
+                  lại:{" "}
                   <b>
                     {money(
                       (quote?.raw || 0) -
-                        Math.round(((quote?.raw || 0) * (db.settings.depositPercent ?? 30)) / 100)
+                        Math.round(((quote?.raw || 0) * (db.settings.depositPercent ?? 30)) / 100),
                     )}
                   </b>
                 </Notice>
               </div>
+              <details open className="contract-body" style={{ gridColumn: "1 / -1" }}>
+                <summary>Hợp đồng tại quầy · Bản xem trước</summary>
+                <p>
+                  TN Drive · {db.branches.find((x) => x.id === branchId)?.name} · {selectedCar?.name}{" "}
+                  {selectedCar?.plate} · {walkinService === "driver" ? "Có tài xế" : "Tự lái"}
+                </p>
+                <p>
+                  Nhận {dt(walkinStart)} · Trả {dt(walkinEnd)} · Tổng {money(quote?.raw || 0)}
+                </p>
+                {terms?<p style={{whiteSpace:"pre-wrap"}}>{terms}</p>:
+                  <button type="button" onClick={()=>reloadTerms(x=>x+1)}>Tải lại điều khoản</button>}
+              </details>
+              <label
+                key={[terms,selectedCar?.id, walkinStart, walkinEnd, walkinService, quote?.raw].join("-")}
+                className="check-field"
+              >
+                <input name="agreed" type="checkbox" required /> Tôi xác nhận khách đã xem và đồng ý hợp đồng.
+              </label>
               <label className="check-field">
                 <input name="paidDeposit" type="checkbox" required /> Đã kiểm tra giấy tờ, tài khoản khách và xác
                 nhận thực thu tiền cọc tại quầy
@@ -644,8 +658,8 @@ export function StaffKYC() {
                 <>
                   {k.status === "rejected" && (
                     <Notice type="warning">
-                      Hồ sơ KYC đã từ chối ({k.reason || "Không đạt yêu cầu"}). Đang chờ khách hàng tải lại giấy
-                      tờ mới.
+                      Hồ sơ KYC đã từ chối ({k.reason || "Không đạt yêu cầu"}). Đang chờ khách hàng tải lại giấy tờ
+                      mới.
                     </Notice>
                   )}
                   {docsLoading && <p role="status">Đang tải ảnh hồ sơ...</p>}

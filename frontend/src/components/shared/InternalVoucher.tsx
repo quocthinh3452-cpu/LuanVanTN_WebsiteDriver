@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { askConfirm } from "./dialog";
 import type { Role, Voucher } from "@/lib/types";
 import { useScope, str, num, opt } from "./helpers";
 import { futureDate } from "./time";
@@ -7,7 +8,7 @@ import { Button, Panel, Field, Select, Notice, Pill, DataTable, FormActions, For
 import { makeId, money, requirePositive } from "@/lib/rules";
 
 export function InternalVoucher({ role }: { role: Role }) {
-  const { db, branchId, mutate, toast } = useScope(role),
+  const { db, branchId, mutate, toast, command } = useScope(role),
     [scope, setScope] = useState<"global" | "branch">(role === "admin" ? "global" : "branch"),
     [open, setOpen] = useState(false);
 
@@ -67,13 +68,7 @@ export function InternalVoucher({ role }: { role: Role }) {
       title={`Danh sách chương trình khuyến mãi (${vouchers.length})`}
       subtitle="Mã Voucher duy nhất giữa toàn hệ thống và từng chi nhánh; phạm vi và thời hạn được kiểm tra trước khi giữ chỗ."
       action={
-        <FormPopup
-          inline
-          open={open}
-          onOpenChange={setOpen}
-          title="Tạo voucher mới"
-          trigger="Thêm Voucher"
-        >
+        <FormPopup inline open={open} onOpenChange={setOpen} title="Tạo voucher mới" trigger="Thêm Voucher">
           <form onSubmit={submit} className="form-grid">
             <Field name="code" label="Mã Voucher" placeholder="TND2026" required />
             <Select
@@ -96,7 +91,9 @@ export function InternalVoucher({ role }: { role: Role }) {
                     <option value="branch">Theo chi nhánh</option>
                   </select>
                 </label>
-                {scope === "branch" && <Select name="branch" label="Chi nhánh áp dụng" options={opt(db.branches)} />}
+                {scope === "branch" && (
+                  <Select name="branch" label="Chi nhánh áp dụng" options={opt(db.branches)} />
+                )}
               </>
             )}
             <Field name="start" label="Bắt đầu" type="datetime-local" defaultValue={futureDate(0)} required />
@@ -112,23 +109,51 @@ export function InternalVoucher({ role }: { role: Role }) {
         headers={["Mã giảm giá", "Phạm vi", "Giảm", "Đơn tối thiểu", "Lượt dùng", "Trạng thái", "Thao tác"]}
         rows={vouchers.map((v) => [
           <b key={v.id}>{v.code}</b>,
-          v.scope === "global" ? "Toàn hệ thống" : db.branches.find((b) => b.id === v.branchId)?.name || "Chi nhánh",
+          v.scope === "global"
+            ? "Toàn hệ thống"
+            : db.branches.find((b) => b.id === v.branchId)?.name || "Chi nhánh",
           v.type === "percent" ? v.value + "%" : money(v.value),
           money(v.minSpend),
           v.used + "/" + v.quota,
           <Pill key={v.id} tone={v.active ? "green" : "gray"}>
-            {v.active ? "Đang chạy" : "Tắt"}
+            {!v.active
+              ? "Tắt"
+              : Date.parse(v.start) > Date.now()
+                ? "Sắp mở"
+                : Date.parse(v.end) < Date.now()
+                  ? "Hết hạn"
+                  : v.used >= v.quota
+                    ? "Hết lượt"
+                    : "Đang chạy"}
           </Pill>,
-          <Button
-            key={v.id}
-            secondary
-            onClick={async () => {
-              if (await mutate((d) => ({ ...d, vouchers: d.vouchers.map((x) => (x.id === v.id ? { ...x, active: !x.active } : x)) })))
-                toast("Đã cập nhật voucher.");
-            }}
-          >
-            {v.active ? "Tắt" : "Bật"}
-          </Button>,
+          <div className="row-actions" key={v.id}>
+            <Button
+              secondary
+              onClick={async () => {
+                if (
+                  await mutate((d) => ({
+                    ...d,
+                    vouchers: d.vouchers.map((x) => (x.id === v.id ? { ...x, active: !x.active } : x)),
+                  }))
+                )
+                  toast("Đã cập nhật voucher.");
+              }}
+            >
+              {v.active ? "Tắt" : "Bật"}
+            </Button>
+            <Button
+              secondary
+              onClick={async () => {
+                if (
+                  (await askConfirm("Xóa voucher " + v.code + "?")) &&
+                  (await command?.("voucher-delete", { id: v.id }))
+                )
+                  toast("Đã xóa voucher.");
+              }}
+            >
+              Xóa
+            </Button>
+          </div>,
         ])}
       />
     </Panel>

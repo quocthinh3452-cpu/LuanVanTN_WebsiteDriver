@@ -56,7 +56,7 @@ final class OperationsQueries extends SqlSupport {
 
         String peopleSql = "SELECT t.ma_tai_khoan,t.ho_ten,t.so_dien_thoai,t.vai_tro,t.trang_thai,t.hang_gplx,t.ngay_tao,t.ly_do_khoa,t.blacklist_chi_nhanh,t.blacklist_toan_he_thong,(t.can_doi_mat_khau=1 AND t.mat_khau_tam_ma_hoa IS NOT NULL) has_initial_password, (SELECT MIN(n.ma_chi_nhanh) FROM nhan_su_chi_nhanh n WHERE n.ma_tai_khoan=t.ma_tai_khoan AND n.dang_lam_viec=1) branch FROM tai_khoan t";
         var rawPeople = a.admin()
-                ? rows(peopleSql)
+                ? rows(peopleSql+" WHERE NOT EXISTS(SELECT 1 FROM tn_drive_archive.locked_account z WHERE z.account_id=t.ma_tai_khoan)")
                 : rows(peopleSql + " WHERE EXISTS(SELECT 1 FROM nhan_su_chi_nhanh n WHERE n.ma_tai_khoan=t.ma_tai_khoan AND n.ma_chi_nhanh=? AND n.dang_lam_viec=1) OR EXISTS(SELECT 1 FROM don_thue d WHERE d.ma_khach_hang=t.ma_tai_khoan AND d.ma_chi_nhanh=?)",
                 a.branch(), a.branch());
 
@@ -121,7 +121,7 @@ final class OperationsQueries extends SqlSupport {
                 default -> "cancelled";
             };
             var totals = row(
-                    "SELECT COALESCE(SUM(IF(loai_giao_dich='tien_coc',so_tien,0)),0) dep,COALESCE(SUM(IF(loai_giao_dich='tien_con_lai',so_tien,0)),0) bal,COALESCE(SUM(IF(loai_giao_dich='phu_phi',so_tien,0)),0) extra,COALESCE(SUM(IF(loai_giao_dich='hoan_tien',so_tien,0)),0) refund FROM giao_dich WHERE ma_don=? AND trang_thai='thanh_cong'",
+                    "SELECT COALESCE(SUM(IF(loai_giao_dich='tien_coc',so_tien,0)),0) dep,COALESCE(SUM(IF(loai_giao_dich='tien_con_lai',so_tien,0)),0) bal,COALESCE(SUM(IF(loai_giao_dich='phu_phi' AND COALESCE(ma_giao_dich_cong,'') NOT LIKE 'FINE-%',so_tien,0)),0) extra,COALESCE(SUM(IF(loai_giao_dich='phu_phi' AND ma_giao_dich_cong LIKE 'FINE-%',so_tien,0)),0) fine,COALESCE(SUM(IF(loai_giao_dich='hoan_tien',so_tien,0)),0) refund FROM giao_dich WHERE ma_don=? AND trang_thai='thanh_cong'",
                     oid);
             var o = map(
                     "id", bid,
@@ -138,7 +138,7 @@ final class OperationsQueries extends SqlSupport {
                     "addons", List.of(),
                     "voucher", s(r, "ma_code"),
                     "base", r.get("tien_thue_xe"),
-                    "addonTotal", r.get("tien_dich_vu"),
+                    "addonTotal", n(r,"tien_dich_vu")+n(r,"tien_tai_xe"),
                     "discount", r.get("tien_giam_gia"),
                     "total", r.get("tong_tien"),
                     "deposit", r.get("tien_coc"),
@@ -146,7 +146,7 @@ final class OperationsQueries extends SqlSupport {
                     "status", status,
                     "paidDeposit", totals.get("dep"),
                     "paidBalance", totals.get("bal"),
-                    "paidExtra", totals.get("extra"),
+                    "paidFine",totals.get("fine"),"paidExtra", totals.get("extra"),
                     "paidRefund", totals.get("refund"),
                     "forfeitedDeposit", status.equals("cancelled") ? Math.max(0, n(totals, "dep") - n(totals, "refund")) : 0,
                     "assignedStaffId", key("u", r.get("ma_nhan_vien_giao_nhan")),
@@ -223,7 +223,7 @@ final class OperationsQueries extends SqlSupport {
                         "end", time(r.get("ket_thuc"))
                 )).toList();
 
-        var maintenance = scoped(a, "SELECT m.* FROM lich_bao_duong m JOIN xe x USING(ma_xe) WHERE m.trang_thai<>'da_huy'", "x.ma_chi_nhanh").stream()
+        var maintenance = scoped(a, "SELECT m.* FROM lich_bao_duong m JOIN xe x USING(ma_xe) WHERE 1=1", "x.ma_chi_nhanh").stream()
                 .map(r -> map(
                         "id", key("mt", r.get("ma_bao_duong")),
                         "vehicleId", key("v", r.get("ma_xe")),
@@ -231,7 +231,8 @@ final class OperationsQueries extends SqlSupport {
                         "end", time(r.get("ket_thuc")),
                         "description", r.get("ly_do"),
                         "cost", r.get("chi_phi_du_kien"),
-                        "status", "hoan_tat".equals(s(r, "trang_thai")) ? "done" : "planned",
+                        "cancelled","da_huy".equals(s(r,"trang_thai")),
+                        "status", Set.of("hoan_tat","da_huy").contains(s(r,"trang_thai")) ? "done" : "planned",
                         "canCancel", "du_kien".equals(s(r, "trang_thai")),
                         "photo", s(r, "anh_minh_chung_url")
                 )).toList();
@@ -312,6 +313,8 @@ final class OperationsQueries extends SqlSupport {
                 "maintenance", maintenance,
                 "fees", fees,
                 "reviews", reviews,
+                "archive", a.admin()?rows("SELECT * FROM tn_drive_archive.locked_account ORDER BY locked_at DESC"):List.of(),
+                "contracts", scoped(a,"SELECT booking_id,body,accepted_at,accepted_by FROM tn_drive_archive.contracts WHERE 1=1","branch_id"),
                 "blacklist", blacklist,
                 "phiPhatSinh", fines,
                 "categories", categories,

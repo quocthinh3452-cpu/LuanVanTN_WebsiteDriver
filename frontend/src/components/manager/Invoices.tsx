@@ -1,4 +1,6 @@
 "use client";
+import { ContractUpload } from "./ContractUpload";
+import { askConfirm } from "../shared/dialog";
 import { useState, type FormEvent } from "react";
 import type { Booking } from "@/lib/types";
 import { EvidenceView } from "../shared/EvidenceView";
@@ -61,7 +63,7 @@ export function Invoices() {
     toast(
       status === "opened"
         ? "Đã mở trình soạn SMS (chưa xác nhận tin được gửi)."
-        : "Đã ghi nhận thao tác xác nhận thủ công; chưa có biên nhận từ nhà cung cấp SMS."
+        : "Đã ghi nhận thao tác xác nhận thủ công; chưa có biên nhận từ nhà cung cấp SMS.",
     );
   }
 
@@ -83,9 +85,9 @@ export function Invoices() {
     }
     if (
       state === "ket_thuc_theo_doi" &&
-      !confirm(
-        `Kết thúc theo dõi phạt nguội cho đơn ${b.id}? Chỉ xác nhận khi đã kiểm tra theo thời hạn hậu kiểm đã thỏa thuận.`
-      )
+      !(await askConfirm(
+        `Kết thúc theo dõi phạt nguội cho đơn ${b.id}? Chỉ xác nhận khi đã kiểm tra theo thời hạn hậu kiểm đã thỏa thuận.`,
+      ))
     )
       return;
     const t = nowValue();
@@ -108,7 +110,7 @@ export function Invoices() {
                   resolvedAt: state === "ket_thuc_theo_doi" ? t : undefined,
                 },
               }
-            : x
+            : x,
         ),
       })))
     )
@@ -148,7 +150,7 @@ export function Invoices() {
       toast("Mã thông báo phạt đã tồn tại; tránh ghi trùng khoản tiền.", "bad");
       return;
     }
-    if (!confirm(`Ghi nhận khoản phạt nguội đã đối chiếu cho đơn ${selected.id}: ${money(a)}?`)) return;
+    if (!(await askConfirm(`Ghi nhận khoản phạt nguội đã đối chiếu cho đơn ${selected.id}: ${money(a)}?`))) return;
     const evidenceUrl = await uploadForForm(authHeader, form, file, "fine", toast);
     if (!evidenceUrl) return;
     const id = makeId("PHAT"),
@@ -187,7 +189,7 @@ export function Invoices() {
                   startedAt: x.fineReview?.startedAt || createdAt,
                 },
               }
-            : x
+            : x,
         ),
       })))
     )
@@ -204,11 +206,12 @@ export function Invoices() {
   async function collectFine(id: string) {
     const fee = fineCharges.find((x) => x.id === id);
     if (!fee || fee.trangThaiThu === "da_thu") return;
-    if (!confirm(`Xác nhận đã thu ${money(fee.soTien)} cho khoản phạt nguội ${fee.maThongBaoPhat}?`)) return;
+    if (!(await askConfirm(`Xác nhận đã thu ${money(fee.soTien)} cho khoản phạt nguội ${fee.maThongBaoPhat}?`)))
+      return;
     if (
       !(await mutate((d) => {
         const fees = (d.phiPhatSinh || []).map((x) =>
-          x.id === id ? { ...x, trangThaiThu: "da_thu" as const, ngayThu: nowValue() } : x
+          x.id === id ? { ...x, trangThaiThu: "da_thu" as const, ngayThu: nowValue() } : x,
         );
         const allPaid = fees.filter((x) => x.bookingId === fee.bookingId).every((x) => x.trangThaiThu === "da_thu");
         return {
@@ -227,7 +230,7 @@ export function Invoices() {
                     note: "Đã thu đủ các khoản phạt nguội được xác minh.",
                   },
                 }
-              : x
+              : x,
           ),
         };
       }))
@@ -241,19 +244,41 @@ export function Invoices() {
       toast("Chỉ xuất chứng từ cho đơn đã hoàn thành Check-out.", "bad");
       return;
     }
-    const content = `TN DRIVE - CHỨNG TỪ TIỀN THUÊ NỘI BỘ\nĐơn: ${b.id}\nKhách: ${b.name}\nTổng thuê: ${money(b.total)}\nTiền cọc: ${money(b.paidDeposit ?? b.deposit)}\nThu lúc giao: ${money(b.paidBalance ?? b.balance)}\nPhụ phí Check-out: ${money(b.checkout.extraFee)}\nHoàn tiền khi trả: ${money(b.checkout.refund)}\n\nPhạt nguội phát hiện sau trả xe được ghi nhận bằng chứng từ bổ sung riêng, không điều chỉnh lại tình trạng đơn thuê.\n\nChứng từ nội bộ, không thay thế hóa đơn điện tử hợp lệ.`;
+    const content = `TN DRIVE - CHỨNG TỪ TIỀN THUÊ NỘI BỘ\nĐơn: ${b.id}\nKhách: ${b.name}\nTổng thuê: ${money(b.total)}\nTiền cọc: ${money(b.paidDeposit ?? b.deposit)}\nThu lúc giao: ${money(b.paidBalance ?? b.balance)}\nPhụ phí Check-out: ${money(b.checkout.extraFee)}\nHoàn tiền khi trả: ${money(b.checkout.refund)}\nTổng thực thu: ${money((b.paidDeposit || 0) + (b.paidBalance || 0) + (b.paidExtra || 0) - (b.paidRefund || 0))}\n\nPhạt nguội phát hiện sau trả xe được ghi nhận bằng chứng từ bổ sung riêng, không điều chỉnh lại tình trạng đơn thuê.\n\nChứng từ nội bộ, không thay thế hóa đơn điện tử hợp lệ.`;
     if (!command || !(await command("invoice-issue", { id: b.id }))) return;
-    downloadText("chung-tu-thue-" + b.id + ".txt", content);
+    downloadText("chung-tu-thue-" + b.id + ".docx", content);
     toast("Đã tải chứng từ tiền thuê, độc lập với hậu kiểm phạt nguội.");
   }
 
   async function cancel(b: Booking) {
-    if (!confirm(b.status === "holding" ? "Hủy đơn chưa cọc?" : "Hủy đơn và giữ lại 100% khoản cọc đã thu?")) return;
+    if (
+      !(await askConfirm(
+        b.status === "holding" ? "Hủy đơn chưa cọc?" : "Hủy đơn và giữ lại 100% khoản cọc đã thu?",
+      ))
+    )
+      return;
     if (command && (await command("booking-cancel", { id: b.id, confirmed: true }))) toast("Đã hủy đơn.");
   }
 
   return (
     <>
+      <ContractUpload />
+      <Panel title="Quản lý hợp đồng">
+        <DataTable
+          headers={["Đơn", "Khách", "Xác nhận", "Thời gian", "Nội dung"]}
+          rows={(db.contracts || []).map((c) => [
+            "#" + c.booking_id,
+            bookings.find((b) => b.id === "o" + c.booking_id)?.name || "—",
+            c.accepted_by === "customer" ? "Khách trực tuyến" : "Tại quầy · " + c.accepted_by,
+            new Date(c.accepted_at).toLocaleString("vi-VN"),
+            <details key={c.booking_id}>
+              <summary>Xem hợp đồng</summary>
+              <div className="contract-body">{c.body}</div>
+              <Button onClick={() => downloadText("hop-dong-" + c.booking_id + ".docx", c.body)}>Tải Word</Button>
+            </details>,
+          ])}
+        />
+      </Panel>
       <Panel title={`Quản lý tất cả đơn thuê chi nhánh (${bookings.length})`}>
         <DataTable
           unit="đơn"
@@ -288,12 +313,25 @@ export function Invoices() {
             <Pill key={b.id + "fine"} tone={b.fineReview?.state === "ket_thuc_theo_doi" ? "green" : "orange"}>
               {stages[b.fineReview?.state || "chua_ra_soat"] || "Chưa rà soát"}
             </Pill>,
-            <ActionIcon
-              key={b.id + "inv"}
-              action="download"
-              label={b.invoiceIssued ? "Tải lại chứng từ" : "Xuất chứng từ nội bộ"}
-              onClick={() => invoice(b)}
-            />,
+            <div key={b.id + "doc"}>
+              <details>
+                <summary>Chi tiết</summary>
+                <p>
+                  Cọc {money(b.paidDeposit || 0)} · Thu khi giao {money(b.paidBalance || 0)} · Phụ phí{" "}
+                  {money(b.paidExtra || 0)} · Hoàn {money(b.paidRefund || 0)}
+                </p>
+                <b>
+                  Tổng{" "}
+                  {money((b.paidDeposit || 0) + (b.paidBalance || 0) + (b.paidExtra || 0) - (b.paidRefund || 0))}
+                </b>
+              </details>
+              <ActionIcon
+                key={b.id + "inv"}
+                action="download"
+                label={b.invoiceIssued ? "Tải lại chứng từ" : "Xuất chứng từ nội bộ"}
+                onClick={() => invoice(b)}
+              />
+            </div>,
           ])}
         />
       </Panel>
@@ -341,13 +379,7 @@ export function Invoices() {
               </label>
               <label className="field">
                 Số tiền phạt (VNĐ)
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
+                <input type="number" min={1} required value={amount} onChange={(e) => setAmount(e.target.value)} />
               </label>
               <Upload name="evidence" label="Ảnh chứng cứ / thông báo vi phạm" required />
               <label className="field">
@@ -362,8 +394,8 @@ export function Invoices() {
               <FormActions label="Lưu vào phi_phat_sinh" />
             </form>
             <Notice type="warning">
-              Chỉ nhập phạt khi có thông báo và bằng chứng đáng tin cậy; không tự động phát sinh tiền phạt chỉ vì
-              hồ sơ đang rà soát.
+              Chỉ nhập phạt khi có thông báo và bằng chứng đáng tin cậy; không tự động phát sinh tiền phạt chỉ vì hồ
+              sơ đang rà soát.
             </Notice>
           </FormPopup>
         }
@@ -416,7 +448,15 @@ export function Invoices() {
       >
         <DataTable
           unit="khoản"
-          headers={["Đơn", "Mã thông báo", "Thời điểm vi phạm", "Số tiền", "Trạng thái thu", "Thông báo SMS", "Thao tác"]}
+          headers={[
+            "Đơn",
+            "Mã thông báo",
+            "Thời điểm vi phạm",
+            "Số tiền",
+            "Trạng thái thu",
+            "Thông báo SMS",
+            "Thao tác",
+          ]}
           rows={branchCharges.map((x) => [
             <b key={x.id}>#{x.bookingId}</b>,
             x.maThongBaoPhat,
@@ -432,17 +472,9 @@ export function Invoices() {
                 : "Chưa soạn",
             <div className="row-actions" key={x.id}>
               {x.anhMinhChungUrls.length > 0 && <EvidenceView role="manager" kind="fine" id={x.id} />}
-              <ActionIcon
-                action="message"
-                label="Soạn tin nhắn SMS cho khách"
-                onClick={() => setSmsFeeId(x.id)}
-              />
+              <ActionIcon action="message" label="Soạn tin nhắn SMS cho khách" onClick={() => setSmsFeeId(x.id)} />
               {x.trangThaiThu === "chua_thu" ? (
-                <ActionIcon
-                  action="check"
-                  label="Xác nhận đã thu phạt nguội"
-                  onClick={() => collectFine(x.id)}
-                />
+                <ActionIcon action="check" label="Xác nhận đã thu phạt nguội" onClick={() => collectFine(x.id)} />
               ) : (
                 "Đã xử lý"
               )}
@@ -455,8 +487,7 @@ export function Invoices() {
         <Modal title="Thông báo phạt nguội qua SMS" onClose={() => setSmsFeeId(null)}>
           <div className="modal-body">
             <Notice type="warning">
-              Mở ứng dụng SMS, gửi thông báo cho khách hàng và xác nhận đã gửi. Tin nhắn không được gửi tự
-              động.
+              Mở ứng dụng SMS, gửi thông báo cho khách hàng và xác nhận đã gửi. Tin nhắn không được gửi tự động.
             </Notice>
             <p>
               <b>Đơn thuê:</b> #{smsBooking?.id} · <b>Mã phạt:</b> {smsFee.maThongBaoPhat}
@@ -473,9 +504,7 @@ export function Invoices() {
                 secondary
                 onClick={() => {
                   void navigator.clipboard?.writeText(smsMessage);
-                  toast(
-                    "Đã thử sao chép nội dung SMS; nếu không được, hãy chọn chữ và sao chép thủ công."
-                  );
+                  toast("Đã thử sao chép nội dung SMS; nếu không được, hãy chọn chữ và sao chép thủ công.");
                 }}
               >
                 Sao chép nội dung

@@ -1,4 +1,5 @@
 "use client";
+import { inform } from "../shared/dialog";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef, type FormEvent } from "react";
@@ -113,15 +114,11 @@ function BookingForm({ quick }: { quick: boolean }) {
     setCheckedBranches([]);
     if (!range) return;
 
-    const targets = db.branches
-      .filter((b) => b.active && /^b\d+$/.test(b.id))
-      .map((b) => Number(b.id.slice(1)));
+    const targets = db.branches.filter((b) => b.active && /^b\d+$/.test(b.id)).map((b) => Number(b.id.slice(1)));
     if (!targets.length) return;
 
     setChecking(true);
-    Promise.allSettled(
-      targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end)))
-    )
+    Promise.allSettled(targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end))))
       .then((results) => {
         if (!live) return;
         const ids: string[] = [];
@@ -164,12 +161,19 @@ function BookingForm({ quick }: { quick: boolean }) {
   const kyc = p ? db.kycs.find((k) => k.personId === p.id) : undefined;
   const kycVerified = kyc?.status === "approved";
 
-  const totals = bookingTotal(car.pricePerDay, start, end, service, extras),
+  const totals = bookingTotal(car.pricePerDay, start, end, service, extras, db.services),
     v = discountFor(db, voucher, car.branchId, totals.raw);
   const total = totals.raw - (v.error ? 0 : v.discount),
     deposit = Math.round((total * (db.settings.depositPercent ?? 30)) / 100),
     balance = total - deposit;
   const free = range && loadedApi && realIds.includes(car.id);
+  useEffect(() => {
+    const code = sessionStorage.getItem("tn-promo");
+    if (!quick && code && !voucher && !discountFor(db, code, car.branchId, totals.raw).error) {
+      setVoucher(code);
+      sessionStorage.removeItem("tn-promo");
+    }
+  }, [quick, db.vouchers, car.branchId, totals.raw]);
   const submitDisabled = submitting || checking || !free || (!!voucher && !!v.error);
 
   async function handle(e: FormEvent<HTMLFormElement>) {
@@ -196,7 +200,13 @@ function BookingForm({ quick }: { quick: boolean }) {
       showFormError("Họ tên và số điện thoại không hợp lệ.");
       return;
     }
-    if (db.blacklist.some((x) => db.people.find((person) => person.id === x.personId)?.phone === phone)) {
+    if (
+      db.blacklist.some(
+        (x) =>
+          (x.source === "admin" || x.branchId === car.branchId) &&
+          db.people.find((person) => person.id === x.personId)?.phone === phone,
+      )
+    ) {
       showFormError("Số điện thoại không đủ điều kiện thuê.");
       return;
     }
@@ -234,7 +244,6 @@ function BookingForm({ quick }: { quick: boolean }) {
       let apiDeposit = deposit;
       let apiExpiresAt = new Date(Date.now() + db.settings.holdMinutes * 60000).toISOString();
 
-      let guestLicenseUrl = "";
       if (quick) {
         if (service !== "self" || extras.length || voucher.trim())
           throw Error("Đặt nhanh chỉ hỗ trợ tự lái không kèm dịch vụ hoặc voucher. Đăng nhập để đặt gói khác.");
@@ -251,7 +260,7 @@ function BookingForm({ quick }: { quick: boolean }) {
         apiTotal = Number(result.total);
         apiDeposit = Number(result.deposit);
         apiExpiresAt = result.expiresAt;
-        guestLicenseUrl = result.licensePhotoUrl;
+
         const auth = makeBasicAuth(phone, demoPassword),
           user = await tnDriveApi.me(auth);
         loginFromApi(user, demoPassword, auth);
@@ -263,7 +272,9 @@ function BookingForm({ quick }: { quick: boolean }) {
           numericVehicleId,
           toLocalIso(start),
           toLocalIso(end),
-          voucher.trim()
+          voucher.trim(),
+          service === "driver",
+          extras,
         );
         createdId = String(holdRes.bookingId);
         apiTotal = Number(holdRes.total ?? total);
@@ -296,39 +307,21 @@ function BookingForm({ quick }: { quick: boolean }) {
       mutate((d) => ({
         ...d,
         people: guestPerson ? [...d.people.filter((x) => x.id !== guestPerson!.id), guestPerson] : d.people,
-        kycs: guestPerson
-          ? [
-              ...d.kycs,
-              {
-                id: makeId("KYC"),
-                personId: guestPerson.id,
-                phone,
-                ccidMasked: "Chưa cung cấp",
-                licenseMasked: "Đã nhận ảnh GPLX",
-                licenseClass: "B",
-                expiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
-                ccidPhoto: "Chưa cung cấp",
-                licensePhoto: guestLicenseUrl,
-                status: "pending" as const,
-              },
-            ]
-          : d.kycs,
+        kycs: guestPerson ? d.kycs.filter((x) => x.personId !== guestPerson!.id) : d.kycs,
         bookings: [booking, ...d.bookings],
       }));
 
       if (guestPerson) {
-        alert(
+        await inform(
           "Mật khẩu tài khoản mới: " +
             demoPassword +
-            "\nVui lòng lưu mật khẩu để đăng nhập và đổi mật khẩu sau khi đăng nhập."
+            "\nVui lòng lưu mật khẩu để đăng nhập và đổi mật khẩu sau khi đăng nhập.",
         );
       }
       toast(`Đã tạo đơn giữ chỗ #${createdId}. Hoàn tất tiền cọc trong ${db.settings.holdMinutes} phút.`);
       router.push("/customer/thanh-toan-coc?don=" + encodeURIComponent(booking.id));
     } catch (err) {
-      showFormError(
-        (err as { message?: string } | null)?.message || "Không thể giữ chỗ xe trên hệ thống."
-      );
+      showFormError((err as { message?: string } | null)?.message || "Không thể giữ chỗ xe trên hệ thống.");
     } finally {
       setSubmitting(false);
     }
@@ -339,18 +332,13 @@ function BookingForm({ quick }: { quick: boolean }) {
       <Heading
         eyebrow={quick ? "KHÁCH VÃNG LAI" : "BƯỚC 1 / 2"}
         title={quick ? "Đặt xe nhanh không cần tài khoản" : "Đặt xe & chọn dịch vụ"}
-        desc="Tạm giữ xe trong thời gian giới hạn và thanh toán 30% tiền cọc."
+        desc="Tạm giữ xe trong thời gian giới hạn và thanh toán tiền cọc."
         actions={
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <Link href="/customer/tim-xe" className="btn btn-secondary">
               <ArrowLeft size={16} /> Chọn xe khác
             </Link>
-            <button
-              type="submit"
-              form="booking-form"
-              className="btn"
-              disabled={submitDisabled}
-            >
+            <button type="submit" form="booking-form" className="btn" disabled={submitDisabled}>
               <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
             </button>
           </div>
@@ -370,8 +358,8 @@ function BookingForm({ quick }: { quick: boolean }) {
           >
             <span>
               <ShieldAlert size={16} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
-              <b>Tài khoản chưa hoàn tất xác thực KYC:</b> Bạn vẫn có thể đặt đơn và thanh toán cọc giữ xe ngay,
-              sau đó hệ thống sẽ chuyển sang trang xác thực CCCD &amp; GPLX để chi nhánh duyệt trước khi nhận xe.
+              <b>Tài khoản chưa hoàn tất xác thực KYC:</b> Bạn vẫn có thể đặt đơn và thanh toán cọc giữ xe ngay, sau
+              đó hệ thống sẽ chuyển sang trang xác thực CCCD &amp; GPLX để chi nhánh duyệt trước khi nhận xe.
             </span>
             <Link href="/customer/ho-so-kyc" className="btn btn-secondary">
               Xác thực KYC ngay
@@ -382,7 +370,8 @@ function BookingForm({ quick }: { quick: boolean }) {
 
       {quick && (
         <Notice>
-          Đặt nhanh sẽ tạo tài khoản nếu số điện thoại chưa đăng ký. Vui lòng lưu mật khẩu được cấp và hoàn tất xác minh hồ sơ.
+          Đặt nhanh sẽ tạo tài khoản nếu số điện thoại chưa đăng ký. Vui lòng lưu mật khẩu được cấp và hoàn tất xác
+          minh hồ sơ.
         </Notice>
       )}
       <form
@@ -459,10 +448,7 @@ function BookingForm({ quick }: { quick: boolean }) {
           </div>
           <h3>Dịch vụ đi kèm</h3>
           <div className="check-row">
-            {[
-              ["Ghế trẻ em", 80000],
-              ["Bảo hiểm bổ sung", 120000],
-            ].map(([name, price]) => (
+            {(db.services || []).map(({ name, price, unit }) => (
               <label key={name}>
                 <input
                   type="checkbox"
@@ -472,7 +458,10 @@ function BookingForm({ quick }: { quick: boolean }) {
                     setExtras((arr) => (e.target.checked ? [...arr, String(name)] : arr.filter((x) => x !== name)))
                   }
                 />
-                {name} <small>(+{money(Number(price))}/ngày)</small>
+                {name}{" "}
+                <small>
+                  (+{money(Number(price))}/{unit === "ngay" ? "ngày" : unit === "gio" ? "giờ" : "lần"})
+                </small>
               </label>
             ))}
           </div>
@@ -525,9 +514,43 @@ function BookingForm({ quick }: { quick: boolean }) {
             <input
               value={voucher}
               onChange={(e) => setVoucher(e.target.value.toUpperCase())}
-              placeholder="TNDWELCOME / BINTAN50"
+              disabled={quick}
+              placeholder="Nhập mã hoặc chọn bên dưới"
             />
           </label>
+          {!quick && (
+            <details open>
+              <summary>Ưu đãi tại chi nhánh</summary>
+              {db.vouchers
+                .filter(
+                  (x) =>
+                    x.active &&
+                    (x.scope === "global" || x.branchId === car.branchId) &&
+                    x.used < x.quota &&
+                    Date.parse(x.start) <= Date.now() &&
+                    Date.parse(x.end) >= Date.now(),
+                )
+                .map((x) => (
+                  <div className="summary-item" key={x.id}>
+                    <span>
+                      <b>{x.code}</b> · Giảm {x.type === "percent" ? x.value + "%" : money(x.value)}
+                      {x.maxDiscount != null ? " tối đa " + money(x.maxDiscount) : ""}
+                      <br />
+                      Đơn từ {money(x.minSpend)}
+                    </span>
+                    <button
+                      className="btn btn-secondary"
+                      type="button"
+                      disabled={totals.raw < x.minSpend}
+                      onClick={() => setVoucher(x.code === voucher ? "" : x.code)}
+                    >
+                      {voucher === x.code ? "Bỏ mã" : "Nhận và áp dụng"}
+                    </button>
+                  </div>
+                ))}
+              <small>Mã được giữ khi tạo đơn thành công, tùy số lượt còn lại.</small>
+            </details>
+          )}
           {!!voucher && (
             <div className={"inline-feedback " + (v.error ? "error" : "success")}>
               {v.error || "Đã áp dụng ưu đãi " + money(v.discount)}
@@ -542,18 +565,14 @@ function BookingForm({ quick }: { quick: boolean }) {
             <b>{money(total)}</b>
           </div>
           <div className="summary-item">
-            <span>Cọc 30%</span>
+            <span>Cọc {db.settings.depositPercent}%</span>
             <b>{money(deposit)}</b>
           </div>
           <div className="summary-item">
-            <span>Thu tại bãi 70%</span>
+            <span>Thu tại bãi</span>
             <b>{money(balance)}</b>
           </div>
-          <button
-            type="submit"
-            className="btn btn-full"
-            disabled={submitDisabled}
-          >
+          <button type="submit" className="btn btn-full" disabled={submitDisabled}>
             <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
           </button>
         </div>

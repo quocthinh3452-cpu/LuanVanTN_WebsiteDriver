@@ -1186,3 +1186,35 @@ tbody tr:hover{background:#fcfdff}
   border-color: var(--blue);
   color: #ffffff;
 }
+
+.tn-question{margin:auto;border:none;border-radius:18px;padding:26px;width:min(92vw,460px);color:#142a47;box-shadow:0 22px 70px #08193040}
+.tn-question::backdrop{background:#091b36a6}
+.tn-question p,.contract-body{white-space:pre-wrap;line-height:1.7;overflow-wrap:anywhere;margin:14px 0}
+.tn-question textarea{width:100%;min-height:90px;margin-bottom:16px}
+.tn-question .row-actions{justify-content:flex-end}
+#danh-gia-khach-hang .review-manage{grid-template-columns:1fr;gap:12px}
+#danh-gia-khach-hang .panel{border-left:4px solid #2573ce;overflow-wrap:anywhere}
+.review-tools{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.review-tools input,.review-tools select{padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:white;color:#16314c}
+.review-tools input{flex:1;min-width:190px}
+
+
+.tn-contract {
+  max-height: min(56vh, 560px);
+  overflow: auto;
+  padding: clamp(16px, 3vw, 32px);
+  background: #fff;
+  border: 1px solid #d6e2f2;
+  border-radius: 14px;
+  color: #203755;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.tn-contract h3 { color: #114d96; padding-bottom: 10px; border-bottom: 2px solid #deebfc; }
+.tn-contract p { margin: .65em 0; white-space: pre-wrap; }
+.tn-contract h3:not(:first-child) { margin-top: 24px; }
+.tn-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 10px; }
+.tn-review, .tn-facts { border-radius: 12px; background: #f4f8ff; padding: 16px; margin: 14px 0; overflow-wrap: anywhere; }
+.tn-review b { color: #125dae; }
+.tn-review p { white-space: pre-wrap; margin: 8px 0; }
+.tn-review img { border-radius: 8px; margin-right: 6px; }

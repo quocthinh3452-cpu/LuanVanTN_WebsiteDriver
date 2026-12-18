@@ -17,9 +17,12 @@ public final class BookingUseCases {
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     public HoldReceipt hold(String phone, long vehicleId, RentalPeriod period, String voucherCode) {
+        return hold(phone,vehicleId,period,voucherCode,false,java.util.List.of());
+    }
+    public HoldReceipt hold(String phone,long vehicleId,RentalPeriod period,String voucherCode,boolean driver,java.util.List<String> extras) {
         if (vehicleId <= 0 || !period.start().isAfter(LocalDateTime.now(VN_ZONE)))
             throw new IllegalArgumentException("Xe hoặc ngày nhận không hợp lệ");
-        return bookings.createHold(phone, vehicleId, period, voucherCode);
+        return bookings.createHold(phone, vehicleId, period, voucherCode,driver,extras==null?java.util.List.of():extras);
     }
 
 }

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { ArrowRight, Send, MessageCircle, LogIn, Sparkles, RotateCcw } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Pill, Notice } from "../shared/UI";
-import { tnDriveApi } from "@/lib/api";
+import { apiFetch, tnDriveApi } from "@/lib/api";
 
 type ChatMessage = {
   who: "bot" | "me";
@@ -15,13 +15,15 @@ type ChatMessage = {
 const LOGGED_IN_SUGGESTIONS = [
   "Kiểm tra trạng thái hồ sơ KYC và đơn thuê gần nhất của tôi",
   "Tư vấn chọn xe 7 chỗ phù hợp đi gia đình 3 ngày và mã voucher tốt nhất",
-  "Tính dự kiến tiền cọc 30% và quy định phạt nguội sau khi trả xe",
+  "Tính dự kiến tiền cọc và quy định phạt nguội sau khi trả xe",
   "Chi nhánh nào đang có xe sẵn sàng giá dưới 1 triệu/ngày?",
 ];
 
 export function Chat() {
   const { session, authHeader } = useStore();
   const isLoggedIn = Boolean(session && authHeader);
+  const active = useRef<AbortController | null>(null);
+  const last = useRef({ question: "", at: 0 });
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const welcomeMessage = (loggedIn: boolean): ChatMessage => ({
@@ -42,6 +44,16 @@ export function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isLoggedIn)]);
 
   useEffect(() => {
+    setMessages([welcomeMessage(isLoggedIn)]);
+    setText("");
+    setSending(false);
+    last.current = { question: "", at: 0 };
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [session?.personId, isLoggedIn]);
+  useEffect(() => {
     tnDriveApi
       .publicChatConfig()
       .then((cfg) => {
@@ -58,41 +70,71 @@ export function Chat() {
 
   async function send(q = text) {
     const query = q.trim();
-    if (!query || sending) return;
-
-    const nextMessages: ChatMessage[] = [...messages, { who: "me", message: query }];
-    setMessages(nextMessages);
+    if (!query || sending || active.current) return;
+    const key = query.toLowerCase().replace(/\s+/g, " ");
+    const now = Date.now();
+    function hint(message: string) {
+      setMessages((prev) =>
+        prev[prev.length - 1]?.message === message ? prev : [...prev, { who: "bot", message }],
+      );
+    }
+    if (query.length > 500) return hint("Bạn rút gọn câu hỏi trong 500 ký tự giúp mình nhé.");
+    if (
+      !/[\p{L}\p{N}]/u.test(key) ||
+      /(\p{L})\1{5,}/u.test(key) ||
+      /(?:^| )(\S+)(?: +\1){3,}(?: |$)/u.test(key)
+    ) {
+      setText("");
+      return hint("Mình chưa hiểu câu hỏi. Bạn thử hỏi về giá thuê xe, tiền cọc hoặc thủ tục nhận xe nhé.");
+    }
+    if (last.current.question === key && now - last.current.at < 3000)
+      return hint("Bạn vừa gửi câu hỏi này. Hãy chờ một chút trước khi gửi lại nhé.");
+    last.current = { question: key, at: now };
+    const controller = new AbortController();
+    active.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 13000);
+    setMessages((prev) => [...prev, { who: "me", message: query }]);
     setText("");
     setSending(true);
-
     try {
-      if (isLoggedIn && authHeader) {
-        const history = nextMessages.slice(-6).map((m) => ({
-          role: m.who === "me" ? ("user" as const) : ("bot" as const),
+      const history = messages
+        .slice(1)
+        .slice(-6)
+        .map((m) => ({
+          role: m.who === "me" ? "user" : "bot",
           text: m.message,
         }));
-        const res = await tnDriveApi.customerChat(authHeader, query, history);
-        setMessages((prev) => [
-          ...prev,
-          { who: "bot", message: res.reply, requireLogin: res.requireLogin },
-        ]);
-      } else {
-        const res = await tnDriveApi.publicChat(query);
-        setMessages((prev) => [
-          ...prev,
-          { who: "bot", message: res.reply, requireLogin: res.requireLogin },
-        ]);
-      }
-    } catch (err: any) {
+      const member = isLoggedIn && authHeader;
+      const res = await apiFetch<{ reply: string; requireLogin?: boolean }>(
+        member ? "/api/customer/chat" : "/api/public/chat",
+        {
+          method: "POST",
+          ...(member ? { authHeader: member } : {}),
+          signal: controller.signal,
+          body: JSON.stringify(member ? { message: query, history } : { message: query }),
+        },
+      );
+      if (active.current !== controller) return;
+      if (typeof res?.reply !== "string" || !res.reply.trim()) throw new Error();
       setMessages((prev) => [
         ...prev,
-        {
-          who: "bot",
-          message: err?.message || "Không thể kết nối trợ lý tư vấn lúc này. Vui lòng thử lại.",
-        },
+        { who: "bot", message: res.reply.trim(), requireLogin: res.requireLogin },
       ]);
+    } catch {
+      if (active.current !== controller) return;
+      last.current = { question: "", at: 0 };
+      setText(query);
+      hint(
+        controller.signal.aborted
+          ? "Mình chưa nhận được phản hồi kịp lúc. Câu hỏi vẫn ở ô nhập, bạn có thể gửi lại nhé."
+          : "Mình chưa kết nối được với TN DRIVE. Bạn thử gửi lại sau một lát hoặc vào mục Thuê xe để xem xe nhé.",
+      );
     } finally {
-      setSending(false);
+      window.clearTimeout(timer);
+      if (active.current === controller) {
+        active.current = null;
+        setSending(false);
+      }
     }
   }
 
@@ -149,12 +191,16 @@ export function Chat() {
               aria-label="Làm mới cuộc trò chuyện"
               disabled={sending}
               style={{ marginLeft: "auto" }}
-              onClick={() => setMessages([welcomeMessage(isLoggedIn)])}
+              onClick={() => {
+                setMessages([welcomeMessage(isLoggedIn)]);
+                setText("");
+                last.current = { question: "", at: 0 };
+              }}
             >
               <RotateCcw size={16} />
             </button>
           </div>
-          <div className="chat-messages">
+          <div className="chat-messages" role="log" aria-live="polite">
             {messages.map((m, i) => (
               <div key={i} className={"chat-bubble " + m.who} style={{ whiteSpace: "pre-line" }}>
                 <div>{m.message}</div>
@@ -169,7 +215,9 @@ export function Chat() {
             ))}
             {sending && (
               <div className="chat-bubble bot">
-                {isLoggedIn ? "Gemini đang phân tích dữ liệu và soạn câu trả lời..." : "Đang tra cứu thông tin cơ bản..."}
+                {isLoggedIn
+                  ? "Gemini đang phân tích dữ liệu và soạn câu trả lời..."
+                  : "Đang tra cứu thông tin cơ bản..."}
               </div>
             )}
             <div ref={bottomRef} />
@@ -182,6 +230,8 @@ export function Chat() {
             }}
           >
             <input
+              aria-label="Câu hỏi về thuê xe"
+              maxLength={500}
               value={text}
               onChange={(e) => setText(e.target.value)}
               disabled={sending}
@@ -191,7 +241,7 @@ export function Chat() {
                   : "Chọn câu hỏi cơ bản bên phải hoặc hỏi về giá xe, chi nhánh..."
               }
             />
-            <button className="btn" type="submit" disabled={sending || !text.trim()}>
+            <button aria-label="Gửi câu hỏi" className="btn" type="submit" disabled={sending || !text.trim()}>
               <Send size={17} />
             </button>
           </form>

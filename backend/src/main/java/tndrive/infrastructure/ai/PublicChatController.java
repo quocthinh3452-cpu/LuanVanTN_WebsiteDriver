@@ -20,7 +20,7 @@ public class PublicChatController {
     }
 
     @PostMapping
-    public GeminiChatService.ChatReply chat(@RequestBody PublicChatRequest req) {
-        return chatService.replyForGuest(req == null ? "" : req.message());
+    public GeminiChatService.ChatReply chat(@RequestBody PublicChatRequest req,jakarta.servlet.http.HttpServletRequest http) {
+        return chatService.replyForGuest(req == null ? "" : req.message(),http.getRemoteAddr());
     }
 }
