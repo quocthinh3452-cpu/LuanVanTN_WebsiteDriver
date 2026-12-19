@@ -17,15 +17,25 @@ class OperationsRegressionTest {
     final Operator manager=new Operator(12,"quan_ly",1L);
     final Operator admin=new Operator(1,"quan_tri",null);
 
-    @Test void onlyAdminCanArchive(){
-        assertThrows(SecurityException.class,()->commands.execute(manager,"employee-archive",Map.of("id","u7")));
+    @Test void employeeArchiveIsRemoved(){
+        var ex=assertThrows(IllegalArgumentException.class,()->commands.execute(manager,"employee-archive",Map.of("id","u7")));
+        assertTrue(ex.getMessage().contains("không được hỗ trợ"));
         verifyNoInteractions(db);
     }
-    @Test void cannotReactivateArchivedStaff(){
-        when(db.queryForMap(anyString(),eq(7L))).thenReturn(Map.of("vai_tro","nhan_vien"));
-        when(db.queryForObject(contains("locked_account"),eq(Integer.class),eq(7L))).thenReturn(1);
-        var ex=assertThrows(IllegalArgumentException.class,()->commands.execute(admin,"employee-update",Map.of("id","u7","active",true)));
-        assertTrue(ex.getMessage().contains("vĩnh viễn"));
+    @Test void canReactivateLockedStaff(){
+        when(db.queryForMap(anyString(),eq(7L))).thenReturn(Map.of("vai_tro","nhan_vien","trang_thai","tam_khoa"));
+        when(db.queryForObject(contains("FROM chi_nhanh"),eq(Integer.class),eq(1L))).thenReturn(1);
+        when(db.queryForObject(contains("nhan_su_chi_nhanh"),eq(Integer.class),eq(7L),eq(1L))).thenReturn(1);
+        commands.execute(admin,"employee-update",Map.of("id","u7","active",true,"role","staff","branchId","b1","name","Hồ Quốc Thịnh"));
+        verify(db).update(contains("ly_do_khoa=NULL,ma_nguoi_khoa=NULL,ngay_khoa=NULL"),eq("nhan_vien"),eq(""),eq("Hồ Quốc Thịnh"),eq(7L));
+    }
+    @Test void locksStaffWithReasonAndActor(){
+        when(db.queryForMap(anyString(),eq(7L))).thenReturn(Map.of("vai_tro","nhan_vien","trang_thai","hoat_dong"));
+        when(db.queryForObject(contains("FROM chi_nhanh"),eq(Integer.class),eq(1L))).thenReturn(1);
+        when(db.queryForObject(contains("nhan_su_chi_nhanh"),eq(Integer.class),eq(7L),eq(1L))).thenReturn(1);
+        when(db.queryForObject(contains("don_thue"),eq(Integer.class),eq(7L),eq(7L))).thenReturn(0);
+        commands.execute(admin,"employee-update",Map.of("id","u7","active",false,"role","staff","branchId","b1","name","Hồ Quốc Thịnh","lockReason","Nghỉ việc"));
+        verify(db).update(contains("ngay_khoa=NOW()"),eq("nhan_vien"),eq(""),eq("Hồ Quốc Thịnh"),eq("Nghỉ việc"),eq(admin.id()),eq(7L));
     }
     @Test void cannotDeleteVoucherOfAnotherBranch(){
         when(db.queryForMap(anyString(),eq(5L))).thenReturn(Map.of("ma_chi_nhanh",2,"so_luot_da_dung",0));

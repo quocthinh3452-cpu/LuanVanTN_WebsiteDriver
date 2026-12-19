@@ -64,6 +64,8 @@ export type Vehicle = {
   fuel: number;
   image: string;
 };
+// Gia tri dong bo voi tai_khoan.trang_thai (MySQL).
+export type AccountStatus = "hoat_dong" | "tam_khoa" | "danh_sach_den";
 export type Person = {
   id: string;
   name: string;
@@ -73,6 +75,11 @@ export type Person = {
   role: Role;
   branchId: string;
   active: boolean;
+  status?: AccountStatus;
+  lockReason?: string;
+  lockedBy?: string;
+  lockedByName?: string;
+  lockedAt?: string;
   licenseClass?: string;
   createdAt: string;
 };
@@ -260,17 +267,6 @@ export type AISettings = { model: string; prompt: string; enabled: boolean };
 export type Banner = { heading: string; subtitle: string; image: string; enabled: boolean };
 export type Database = {
   services?: Array<{ name: string; price: number; unit: string }>;
-  archive?: Array<{
-    account_id: number;
-    full_name: string;
-    phone: string;
-    account_role: string;
-    branch_name: string;
-    temporary_reason: string;
-    reason: string;
-    locked_at: string;
-    locked_by: number;
-  }>;
   contracts?: Array<{ booking_id: number; body: string; accepted_at: string; accepted_by: string }>;
   branches: Branch[];
   vehicles: Vehicle[];

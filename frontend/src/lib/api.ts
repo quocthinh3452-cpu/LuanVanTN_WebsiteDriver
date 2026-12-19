@@ -50,6 +50,24 @@ export interface ApiOcrResult {
   address: string; // Địa chỉ trên giấy tờ
   demoMode: boolean; // true nếu backend đang bật fpt.ai.demo-mode: true
 }
+export interface KycSlotCheck {
+  slot: string;
+  ok: boolean;
+  detectedType: string;
+  orientation: string;
+  quality: string;
+  issue: string;
+}
+
+export interface KycVerifyResult {
+  checked: boolean;
+  passed: boolean;
+  summary: string;
+  issues: string[];
+  warnings: string[];
+  slots: KycSlotCheck[];
+}
+
 
 export const tnDriveApi = {
   // Public
@@ -110,6 +128,33 @@ export const tnDriveApi = {
     formData.append("type", type);
     formData.append("file", file);
     return apiFetch<ApiOcrResult>("/api/customer/kyc/ocr", {
+      method: "POST",
+      authHeader,
+      body: formData,
+    });
+  },
+
+  verifyKycImages: (
+    authHeader: string,
+    payload: {
+      cccdFront: File;
+      cccdBack: File;
+      gplx: File;
+      soCccd: string;
+      soGplx: string;
+      hangGplx: string;
+      ngayHetHanGplx: string;
+    },
+  ) => {
+    const formData = new FormData();
+    formData.append("cccdFront", payload.cccdFront);
+    formData.append("cccdBack", payload.cccdBack);
+    formData.append("gplx", payload.gplx);
+    formData.append("soCccd", payload.soCccd);
+    formData.append("soGplx", payload.soGplx);
+    formData.append("hangGplx", payload.hangGplx);
+    formData.append("ngayHetHanGplx", payload.ngayHetHanGplx);
+    return apiFetch<KycVerifyResult>("/api/customer/kyc/verify-images", {
       method: "POST",
       authHeader,
       body: formData,
@@ -177,6 +222,20 @@ export const tnDriveApi = {
       authHeader,
       body: JSON.stringify({ method, txCode, contract, agreed }),
     }),
+  // [MỚI] Khởi tạo phiên thanh toán đặt cọc qua VNPay Sandbox
+  initVnpayDeposit: (
+    authHeader: string,
+    bookingId: number,
+    payload: { agreed: boolean; contract: string },
+  ) =>
+    apiFetch<{ paymentUrl: string; txnRef: string }>(
+      `/api/customer/bookings/${bookingId}/deposit/vnpay`,
+      {
+        method: "POST",
+        authHeader,
+        body: JSON.stringify(payload),
+      },
+    ),
   cancelBooking: (authHeader: string, bookingId: number) =>
     apiFetch<{ bookingId: number; status: string }>(`/api/customer/bookings/${bookingId}/cancel`, {
       method: "POST",
@@ -262,7 +321,7 @@ export const tnDriveApi = {
 
   publicChat: (message: string) =>
     apiFetch<{ reply: string; requireLogin: boolean; mode: string }>("/api/public/chat", {
-            signal: AbortSignal.timeout(13000),
+      signal: AbortSignal.timeout(13000),
       method: "POST",
       body: JSON.stringify({ message }),
     }),

@@ -1,11 +1,11 @@
 -- phpMyAdmin SQL Dump
--- version 5.2.1
+-- version 5.2.3
 -- https://www.phpmyadmin.net/
 --
--- Host: 127.0.0.1:3306
--- Generation Time: Dec 17, 2026 at 10:17 PM
--- Server version: 9.1.0
--- PHP Version: 8.3.14
+-- Máy chủ: 127.0.0.1:3306
+-- Thời gian đã tạo: Th12 19, 2026 lúc 02:09 PM
+-- Phiên bản máy phục vụ: 8.4.7
+-- Phiên bản PHP: 8.3.28
 
 SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
 START TRANSACTION;
@@ -18,13 +18,13 @@ SET time_zone = "+00:00";
 /*!40101 SET NAMES utf8mb4 */;
 
 --
--- Database: `tn_drive_gon_v3`
+-- Cơ sở dữ liệu: `tn_drive_gon_v3`
 --
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `banner`
+-- Cấu trúc bảng cho bảng `banner`
 --
 
 DROP TABLE IF EXISTS `banner`;
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS `banner` (
 ) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `banner`
+-- Đang đổ dữ liệu cho bảng `banner`
 --
 
 INSERT INTO `banner` (`ma_banner`, `tieu_de`, `anh_banner_url`, `lien_ket`, `thu_tu`, `dang_hien`, `mo_ta`) VALUES
@@ -50,7 +50,7 @@ INSERT INTO `banner` (`ma_banner`, `tieu_de`, `anh_banner_url`, `lien_ket`, `thu
 -- --------------------------------------------------------
 
 --
--- Table structure for table `bien_ban_giao_nhan`
+-- Cấu trúc bảng cho bảng `bien_ban_giao_nhan`
 --
 
 DROP TABLE IF EXISTS `bien_ban_giao_nhan`;
@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS `bien_ban_giao_nhan` (
 ) ENGINE=MyISAM AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `bien_ban_giao_nhan`
+-- Đang đổ dữ liệu cho bảng `bien_ban_giao_nhan`
 --
 
 INSERT INTO `bien_ban_giao_nhan` (`ma_bien_ban`, `ma_don`, `loai_bien_ban`, `ma_nhan_vien`, `thoi_gian`, `so_km`, `nhien_lieu_phan_tram`, `tinh_trang_xe`, `anh_hien_trang_urls`, `da_xac_nhan`) VALUES
@@ -90,7 +90,7 @@ INSERT INTO `bien_ban_giao_nhan` (`ma_bien_ban`, `ma_don`, `loai_bien_ban`, `ma_
 -- --------------------------------------------------------
 
 --
--- Table structure for table `cau_hinh_he_thong`
+-- Cấu trúc bảng cho bảng `cau_hinh_he_thong`
 --
 
 DROP TABLE IF EXISTS `cau_hinh_he_thong`;
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS `cau_hinh_he_thong` (
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `cau_hinh_he_thong`
+-- Đang đổ dữ liệu cho bảng `cau_hinh_he_thong`
 --
 
 INSERT INTO `cau_hinh_he_thong` (`ma_cau_hinh`, `giu_cho_phut`, `dem_ve_sinh_phut`, `phan_tram_coc`, `mo_hinh_chatbot`, `huong_dan_chatbot`, `api_key_ma_hoa`, `ngay_cap_nhat`, `han_hau_kiem_ngay`, `km_moi_ngay`, `nguong_hoan_gio`, `hoan_moi_gio`, `chatbot_bat`) VALUES
@@ -121,7 +121,7 @@ INSERT INTO `cau_hinh_he_thong` (`ma_cau_hinh`, `giu_cho_phut`, `dem_ve_sinh_phu
 -- --------------------------------------------------------
 
 --
--- Table structure for table `chi_nhanh`
+-- Cấu trúc bảng cho bảng `chi_nhanh`
 --
 
 DROP TABLE IF EXISTS `chi_nhanh`;
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS `chi_nhanh` (
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `chi_nhanh`
+-- Đang đổ dữ liệu cho bảng `chi_nhanh`
 --
 
 INSERT INTO `chi_nhanh` (`ma_chi_nhanh`, `ten_chi_nhanh`, `dia_chi`, `so_dien_thoai`, `lien_ket_google_maps`, `trang_thai`, `gio_hoat_dong`) VALUES
@@ -148,7 +148,7 @@ INSERT INTO `chi_nhanh` (`ma_chi_nhanh`, `ten_chi_nhanh`, `dia_chi`, `so_dien_th
 -- --------------------------------------------------------
 
 --
--- Table structure for table `chi_tiet_dich_vu`
+-- Cấu trúc bảng cho bảng `chi_tiet_dich_vu`
 --
 
 DROP TABLE IF EXISTS `chi_tiet_dich_vu`;
@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS `chi_tiet_dich_vu` (
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `chi_tiet_dich_vu`
+-- Đang đổ dữ liệu cho bảng `chi_tiet_dich_vu`
 --
 
 INSERT INTO `chi_tiet_dich_vu` (`ma_don`, `ma_dich_vu`, `so_luong`, `don_gia`) VALUES
@@ -172,7 +172,7 @@ INSERT INTO `chi_tiet_dich_vu` (`ma_don`, `ma_dich_vu`, `so_luong`, `don_gia`) V
 -- --------------------------------------------------------
 
 --
--- Table structure for table `danh_gia`
+-- Cấu trúc bảng cho bảng `danh_gia`
 --
 
 DROP TABLE IF EXISTS `danh_gia`;
@@ -191,7 +191,7 @@ CREATE TABLE IF NOT EXISTS `danh_gia` (
 ) ENGINE=MyISAM AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `danh_gia`
+-- Đang đổ dữ liệu cho bảng `danh_gia`
 --
 
 INSERT INTO `danh_gia` (`ma_danh_gia`, `ma_don`, `so_sao`, `noi_dung`, `anh_danh_gia_urls`, `phan_hoi_quan_ly`, `ma_nguoi_phan_hoi`, `ngay_danh_gia`) VALUES
@@ -203,7 +203,7 @@ INSERT INTO `danh_gia` (`ma_danh_gia`, `ma_don`, `so_sao`, `noi_dung`, `anh_danh
 -- --------------------------------------------------------
 
 --
--- Table structure for table `dich_vu`
+-- Cấu trúc bảng cho bảng `dich_vu`
 --
 
 DROP TABLE IF EXISTS `dich_vu`;
@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS `dich_vu` (
 ) ENGINE=MyISAM AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `dich_vu`
+-- Đang đổ dữ liệu cho bảng `dich_vu`
 --
 
 INSERT INTO `dich_vu` (`ma_dich_vu`, `ten_dich_vu`, `don_vi`, `don_gia`, `dang_ap_dung`) VALUES
@@ -231,7 +231,7 @@ INSERT INTO `dich_vu` (`ma_dich_vu`, `ten_dich_vu`, `don_vi`, `don_gia`, `dang_a
 -- --------------------------------------------------------
 
 --
--- Table structure for table `don_thue`
+-- Cấu trúc bảng cho bảng `don_thue`
 --
 
 DROP TABLE IF EXISTS `don_thue`;
@@ -271,10 +271,10 @@ CREATE TABLE IF NOT EXISTS `don_thue` (
   KEY `idx_don_hau_kiem` (`ma_chi_nhanh`,`trang_thai_ra_soat_phat_nguoi`),
   KEY `idx_don_chi_nhanh` (`ma_chi_nhanh`,`ngay_dat`),
   KEY `fk_don_nv_giao_nhan` (`ma_nhan_vien_giao_nhan`,`ma_chi_nhanh`)
-) ENGINE=MyISAM AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=MyISAM AUTO_INCREMENT=23 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `don_thue`
+-- Đang đổ dữ liệu cho bảng `don_thue`
 --
 
 INSERT INTO `don_thue` (`ma_don`, `ma_khach_hang`, `ma_xe`, `ma_chi_nhanh`, `ma_voucher`, `ma_tai_xe`, `hinh_thuc`, `ngay_nhan`, `ngay_tra`, `gio_giu_cho_den`, `tien_thue_xe`, `tien_tai_xe`, `tien_dich_vu`, `tien_giam_gia`, `tong_tien`, `tien_coc`, `hop_dong_url`, `trang_thai`, `trang_thai_ra_soat_phat_nguoi`, `ngay_bat_dau_ra_soat`, `ngay_ket_thuc_ra_soat`, `ma_quan_ly_ra_soat`, `ghi_chu_hau_kiem`, `ngay_dat`, `ma_nhan_vien_giao_nhan`) VALUES
@@ -282,23 +282,29 @@ INSERT INTO `don_thue` (`ma_don`, `ma_khach_hang`, `ma_xe`, `ma_chi_nhanh`, `ma_
 (2, 4, 1, 1, NULL, NULL, 'tu_lai', '2026-12-06 09:07:00', '2026-12-07 09:07:00', '2026-12-01 09:18:13', 680000, 0, 0, 0, 680000, 204000, NULL, 'hoan_thanh', 'dang_theo_doi', '2026-12-01 09:31:30', NULL, 8, 'Staff da hoan thanh Check-out; chuyen Manager theo doi phat nguoi.', '2026-12-01 09:08:13', NULL),
 (3, 4, 3, 1, NULL, NULL, 'tu_lai', '2026-11-15 09:00:00', '2026-11-16 09:00:00', NULL, 680000, 0, 50000, 0, 730000, 219000, NULL, 'hoan_thanh', 'ket_thuc_theo_doi', '2026-11-16 09:00:00', '2026-12-01 09:00:00', NULL, '[MAU-TN] Don 1-1', '2026-11-12 09:00:00', 2),
 (4, 4, 4, 1, NULL, NULL, 'tu_lai', '2026-11-29 09:00:00', '2026-11-30 09:00:00', NULL, 980000, 0, 50000, 0, 1030000, 309000, NULL, 'hoan_thanh', 'ket_thuc_theo_doi', '2026-11-30 09:00:00', '2026-12-08 15:39:15', 8, '[MAU-TN] Don 1-2', '2026-11-26 09:00:00', 2),
-(5, 1, 5, 1, NULL, NULL, 'tu_lai', '2026-12-08 09:00:00', '2026-12-10 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 1', '2026-12-03 02:08:43', NULL),
-(6, 1, 10, 2, NULL, NULL, 'tu_lai', '2026-12-11 09:00:00', '2026-12-13 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 2', '2026-12-03 02:08:43', NULL),
-(7, 1, 15, 3, NULL, NULL, 'tu_lai', '2026-12-14 09:00:00', '2026-12-16 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 3', '2026-12-03 02:08:43', NULL),
+(5, 1, 5, 1, NULL, NULL, 'tu_lai', '2026-12-08 09:00:00', '2026-12-10 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 1', '2026-12-03 02:08:43', NULL),
+(6, 1, 10, 2, NULL, NULL, 'tu_lai', '2026-12-11 09:00:00', '2026-12-13 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 2', '2026-12-03 02:08:43', NULL),
+(7, 1, 15, 3, NULL, NULL, 'tu_lai', '2026-12-14 09:00:00', '2026-12-16 09:00:00', NULL, 2180000, 0, 0, 0, 2180000, 654000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, '[MAU-TN] Don dat coc 3', '2026-12-03 02:08:43', NULL),
 (8, 10, 7, 1, NULL, NULL, 'tu_lai', '2026-12-04 02:11:00', '2026-12-06 02:11:00', '2026-12-03 02:21:23', 3180000, 0, 0, 0, 3180000, 954000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-03 02:11:22', NULL),
 (9, 10, 7, 1, NULL, NULL, 'tu_lai', '2026-12-04 02:17:00', '2026-12-06 02:17:00', '2026-12-03 02:27:42', 3180000, 0, 0, 0, 3180000, 954000, NULL, 'dang_thue', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-03 02:17:41', NULL),
 (10, 4, 8, 2, NULL, NULL, 'tu_lai', '2026-12-06 09:00:00', '2026-12-06 17:00:00', '2026-12-05 17:01:28', 680000, 0, 0, 0, 680000, 204000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-05 16:51:27', NULL),
 (11, 10, 1, 1, NULL, NULL, 'tu_lai', '2026-12-11 02:45:00', '2026-12-13 02:45:00', '2026-12-10 02:55:15', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-10 02:45:15', NULL),
 (12, 15, 1, 1, NULL, NULL, 'tu_lai', '2026-12-18 10:28:00', '2026-12-20 10:28:00', '2026-12-17 10:38:21', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-17 10:28:20', NULL),
 (13, 15, 1, 1, NULL, NULL, 'tu_lai', '2026-12-18 10:36:00', '2026-12-20 10:36:00', '2026-12-17 10:47:16', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'hoan_thanh', 'dang_theo_doi', '2026-12-17 11:01:43', NULL, NULL, 'Staff da hoan thanh Check-out; chuyen Manager theo doi phat nguoi.', '2026-12-17 10:37:15', NULL),
-(14, 15, 3, 1, NULL, NULL, 'tu_lai', '2026-12-18 11:11:00', '2026-12-20 11:11:00', '2026-12-17 11:21:28', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-17 11:11:28', NULL),
+(14, 15, 3, 1, NULL, NULL, 'tu_lai', '2026-12-18 11:11:00', '2026-12-20 11:11:00', '2026-12-17 11:21:28', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-17 11:11:28', NULL),
 (15, 16, 1, 1, NULL, NULL, 'tu_lai', '2026-12-18 11:20:00', '2026-12-18 16:30:00', '2026-12-17 11:31:28', 680000, 0, 0, 0, 680000, 204000, NULL, 'hoan_thanh', 'dang_theo_doi', '2026-12-17 11:27:03', NULL, NULL, 'Staff da hoan thanh Check-out; chuyen Manager theo doi phat nguoi.', '2026-12-17 11:21:28', NULL),
-(16, 15, 1, 1, NULL, NULL, 'tu_lai', '2026-12-19 03:58:00', '2026-12-21 03:58:00', '2026-12-18 04:08:18', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-18 03:58:18', NULL);
+(16, 15, 1, 1, NULL, NULL, 'tu_lai', '2026-12-19 03:58:00', '2026-12-21 03:58:00', '2026-12-18 04:08:18', 1360000, 0, 0, 0, 1360000, 408000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-18 03:58:18', NULL),
+(17, 18, 2, 2, 4, NULL, 'tu_lai', '2026-12-20 01:04:00', '2026-12-22 01:04:00', '2026-12-19 01:14:48', 1960000, 0, 0, 50000, 1910000, 573000, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 01:04:48', NULL),
+(18, 18, 5, 1, 1, NULL, 'tu_lai', '2026-12-20 07:00:00', '2026-12-23 07:00:00', '2026-12-19 01:48:51', 3270000, 0, 0, 163500, 3106500, 931950, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 01:38:51', NULL),
+(19, 18, 5, 1, 1, NULL, 'tu_lai', '2026-12-20 07:00:00', '2026-12-23 07:00:00', '2026-12-19 02:01:29', 3270000, 0, 0, 163500, 3106500, 931950, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 01:51:29', NULL),
+(20, 18, 3, 1, 1, NULL, 'tu_lai', '2026-12-22 07:00:00', '2026-12-29 07:00:00', '2026-12-19 02:10:47', 4760000, 0, 0, 238000, 4522000, 1356600, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 02:00:46', NULL),
+(21, 4, 6, 1, 7, NULL, 'tu_lai', '2026-12-20 07:00:00', '2026-12-24 07:00:00', '2026-12-19 16:16:59', 2600000, 0, 0, 260000, 2340000, 702000, NULL, 'da_coc', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 16:06:59', NULL),
+(22, 4, 3, 1, 7, NULL, 'tu_lai', '2026-12-20 07:00:00', '2026-12-21 07:00:00', '2026-12-19 17:12:56', 680000, 0, 0, 68000, 612000, 183600, NULL, 'da_huy', 'chua_ra_soat', NULL, NULL, NULL, NULL, '2026-12-19 17:02:55', NULL);
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `giao_dich`
+-- Cấu trúc bảng cho bảng `giao_dich`
 --
 
 DROP TABLE IF EXISTS `giao_dich`;
@@ -314,10 +320,10 @@ CREATE TABLE IF NOT EXISTS `giao_dich` (
   PRIMARY KEY (`ma_giao_dich`),
   UNIQUE KEY `uq_gd_cong` (`phuong_thuc`,`ma_giao_dich_cong`),
   KEY `idx_gd_don` (`ma_don`,`trang_thai`)
-) ENGINE=MyISAM AUTO_INCREMENT=28 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=MyISAM AUTO_INCREMENT=31 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `giao_dich`
+-- Đang đổ dữ liệu cho bảng `giao_dich`
 --
 
 INSERT INTO `giao_dich` (`ma_giao_dich`, `ma_don`, `loai_giao_dich`, `phuong_thuc`, `so_tien`, `ma_giao_dich_cong`, `trang_thai`, `ngay_giao_dich`) VALUES
@@ -347,12 +353,15 @@ INSERT INTO `giao_dich` (`ma_giao_dich`, `ma_don`, `loai_giao_dich`, `phuong_thu
 (24, 15, 'tien_coc', 'momo', 204000, 'TX-1797481297768', 'thanh_cong', '2026-12-17 11:21:37'),
 (25, 15, 'tien_con_lai', 'tien_mat', 476000, 'BAL-15-1797481560028', 'thanh_cong', '2026-12-17 11:26:00'),
 (26, 15, 'phu_phi', 'tien_mat', 9936000, 'FEE-15-1797481623312', 'thanh_cong', '2026-12-17 11:27:03'),
-(27, 15, 'hoan_tien', 'tien_mat', 680000, 'REF-15-1797481623328', 'thanh_cong', '2026-12-17 11:27:03');
+(27, 15, 'hoan_tien', 'tien_mat', 680000, 'REF-15-1797481623328', 'thanh_cong', '2026-12-17 11:27:03'),
+(28, 19, 'tien_coc', 'vnpay', 931950, 'TND19T1797619896146', 'thanh_cong', '2026-12-19 01:51:36'),
+(29, 20, 'tien_coc', 'vnpay', 1356600, 'TND20T1797620451169', 'that_bai', '2026-12-19 02:00:51'),
+(30, 21, 'tien_coc', 'vnpay', 702000, 'TND21T1797671276538', 'thanh_cong', '2026-12-19 16:07:56');
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `hang_xe`
+-- Cấu trúc bảng cho bảng `hang_xe`
 --
 
 DROP TABLE IF EXISTS `hang_xe`;
@@ -364,7 +373,7 @@ CREATE TABLE IF NOT EXISTS `hang_xe` (
 ) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `hang_xe`
+-- Đang đổ dữ liệu cho bảng `hang_xe`
 --
 
 INSERT INTO `hang_xe` (`ma_hang_xe`, `ten_hang_xe`) VALUES
@@ -379,7 +388,7 @@ INSERT INTO `hang_xe` (`ma_hang_xe`, `ten_hang_xe`) VALUES
 -- --------------------------------------------------------
 
 --
--- Table structure for table `hoa_don`
+-- Cấu trúc bảng cho bảng `hoa_don`
 --
 
 DROP TABLE IF EXISTS `hoa_don`;
@@ -400,7 +409,7 @@ CREATE TABLE IF NOT EXISTS `hoa_don` (
 ) ENGINE=MyISAM AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `hoa_don`
+-- Đang đổ dữ liệu cho bảng `hoa_don`
 --
 
 INSERT INTO `hoa_don` (`ma_hoa_don`, `ma_don`, `so_hoa_don`, `tong_thanh_toan`, `ma_nguoi_duyet`, `trang_thai`, `ngay_lap`, `ngay_duyet`, `tep_hoa_don_url`) VALUES
@@ -412,7 +421,36 @@ INSERT INTO `hoa_don` (`ma_hoa_don`, `ma_don`, `so_hoa_don`, `tong_thanh_toan`, 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `ho_so_kyc`
+-- Cấu trúc bảng cho bảng `hop_dong`
+--
+
+DROP TABLE IF EXISTS `hop_dong`;
+CREATE TABLE IF NOT EXISTS `hop_dong` (
+  `booking_id` int UNSIGNED NOT NULL,
+  `customer_id` int UNSIGNED NOT NULL,
+  `branch_id` int UNSIGNED NOT NULL,
+  `accepted_by` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `accepted_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  `body` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`booking_id`),
+  KEY `idx_hop_dong_khach` (`customer_id`),
+  KEY `idx_hop_dong_chi_nhanh` (`branch_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Đang đổ dữ liệu cho bảng `hop_dong`
+--
+
+INSERT INTO `hop_dong` (`booking_id`, `customer_id`, `branch_id`, `accepted_by`, `accepted_at`, `body`) VALUES
+(18, 15, 1, 'customer', '2026-12-18 16:16:00', 'TN DRIVE  |  HỢP ĐỒNG THUÊ XE #18  ·  Phiên bản 1\nBên cho thuê: TN Drive – TN DRIVE Binh Tan\nBên thuê: Nguyệt Anh · 0827270274\nXe: Toyota Vios · TN-MAU-1-1 · Có tài xế\nNhận: 2026-12-21T16:14  –  Trả: 2026-12-24T16:14\nTiền xe: 2.040.000 ₫  ·  Tài xế: 1.050.000 ₫\nDịch vụ: Không (0 ₫)  ·  Giảm giá: 0 ₫\nTổng: 3.090.000 ₫  ·  Cọc: 927.000 ₫  ·  Thu khi giao xe: 2.163.000 ₫\n\n1. Tiền cọc được trừ vào tổng tiền thuê. Khách chủ động hủy sau khi đặt cọc sẽ mất toàn bộ tiền cọc.\n2. Khách cung cấp giấy tờ hợp lệ để xác minh trước khi nhận xe. Hai bên kiểm tra tình trạng, số km và nhiên liệu khi giao và trả xe.\n3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh. Phạt nguội phát sinh trong thời gian thuê được đối chiếu riêng theo chứng từ.\n'),
+(19, 18, 1, 'customer', '2026-12-19 01:51:36', 'TN DRIVE  |  HỢP ĐỒNG THUÊ XE #19\nBên cho thuê: TN Drive – TN DRIVE Binh Tan\nBên thuê: Nguyễn Văn A · 0333461613\nXe: Mazda CX-5 · TN-MAU-1-3 · Tự lái\nNhận: 2026-12-20T07:00  –  Trả: 2026-12-23T07:00\nTiền xe: 3.270.000 ₫  ·  Tài xế: 0 ₫\nDịch vụ: Không (0 ₫)  ·  Giảm giá: 163.500 ₫\nTổng: 3.106.500 ₫  ·  Cọc: 931.950 ₫  ·  Thu khi giao xe: 2.174.550 ₫\n\nĐiều khoản · Mẫu mặc định\n1. Tiền cọc được trừ vào tổng tiền thuê. Khách chủ động hủy sau khi đặt cọc sẽ mất toàn bộ tiền cọc.\n2. Khách cung cấp giấy tờ hợp lệ để xác minh trước khi nhận xe. Hai bên kiểm tra tình trạng, số km và nhiên liệu khi giao và trả xe.\n3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh. Phạt nguội phát sinh trong thời gian thuê được đối chiếu riêng theo chứng từ.\n'),
+(20, 18, 1, 'customer', '2026-12-19 02:00:51', 'TN DRIVE  |  HỢP ĐỒNG THUÊ XE #20\nBên cho thuê: TN Drive – TN DRIVE Binh Tan\nBên thuê: Nguyễn Văn A · 0333461613\nXe: Toyota Vios · TN-MAU-1-1 · Tự lái\nNhận: 2026-12-22T07:00  –  Trả: 2026-12-29T07:00\nTiền xe: 4.760.000 ₫  ·  Tài xế: 0 ₫\nDịch vụ: Không (0 ₫)  ·  Giảm giá: 238.000 ₫\nTổng: 4.522.000 ₫  ·  Cọc: 1.356.600 ₫  ·  Thu khi giao xe: 3.165.400 ₫\n\nĐiều khoản · Mẫu mặc định\n1. Tiền cọc được trừ vào tổng tiền thuê. Khách chủ động hủy sau khi đặt cọc sẽ mất toàn bộ tiền cọc.\n2. Khách cung cấp giấy tờ hợp lệ để xác minh trước khi nhận xe. Hai bên kiểm tra tình trạng, số km và nhiên liệu khi giao và trả xe.\n3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh. Phạt nguội phát sinh trong thời gian thuê được đối chiếu riêng theo chứng từ.\n'),
+(21, 4, 1, 'customer', '2026-12-19 16:07:56', 'TN DRIVE  |  HỢP ĐỒNG THUÊ XE #21\nBên cho thuê: TN Drive – TN DRIVE Binh Tan\nBên thuê: Nguyễn Thanh Nguyên · 0335534184\nXe: Hyundai Accent · TN-MAU-1-4 · Tự lái\nNhận: 2026-12-20T07:00  –  Trả: 2026-12-24T07:00\nTiền xe: 2.600.000 ₫  ·  Tài xế: 0 ₫\nDịch vụ: Không (0 ₫)  ·  Giảm giá: 260.000 ₫\nTổng: 2.340.000 ₫  ·  Cọc: 702.000 ₫  ·  Thu khi giao xe: 1.638.000 ₫\n\nĐiều khoản · Mẫu mặc định\n1. Tiền cọc được trừ vào tổng tiền thuê. Khách chủ động hủy sau khi đặt cọc sẽ mất toàn bộ tiền cọc.\n2. Khách cung cấp giấy tờ hợp lệ để xác minh trước khi nhận xe. Hai bên kiểm tra tình trạng, số km và nhiên liệu khi giao và trả xe.\n3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh. Phạt nguội phát sinh trong thời gian thuê được đối chiếu riêng theo chứng từ.\n');
+
+-- --------------------------------------------------------
+
+--
+-- Cấu trúc bảng cho bảng `ho_so_kyc`
 --
 
 DROP TABLE IF EXISTS `ho_so_kyc`;
@@ -435,7 +473,7 @@ CREATE TABLE IF NOT EXISTS `ho_so_kyc` (
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `ho_so_kyc`
+-- Đang đổ dữ liệu cho bảng `ho_so_kyc`
 --
 
 INSERT INTO `ho_so_kyc` (`ma_tai_khoan`, `so_cccd`, `so_gplx`, `ngay_het_han_gplx`, `anh_cccd_truoc_url`, `anh_cccd_sau_url`, `anh_gplx_url`, `trang_thai`, `ma_nguoi_duyet`, `ly_do_tu_choi`, `ngay_duyet`) VALUES
@@ -444,12 +482,13 @@ INSERT INTO `ho_so_kyc` (`ma_tai_khoan`, `so_cccd`, `so_gplx`, `ngay_het_han_gpl
 (3, NULL, NULL, NULL, NULL, NULL, NULL, 'chua_gui', NULL, NULL, NULL),
 (10, '080204002428', '790240098769', '2031-12-10', 'https://ik.imagekit.io/tndrive/tndrive/kyc/3f5c99bd-fc84-4c7c-81b3-ef5d142184ce.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/c3ea2f6a-dc99-4b4a-842d-26fafa27af6b.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/871591c1-f290-4245-bab8-d37915b3f8a6.png', 'cho_duyet', 11, NULL, '2026-12-03 02:21:05'),
 (15, '079204001239', '790240098761', '2031-12-17', 'https://ik.imagekit.io/tndrive/tndrive/kyc/1ec4d0c0-25d3-4f48-9ea7-6824cecf9350.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/fc9333bb-8fea-4444-92b4-8e418bf33d9f.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/1eb3b251-f965-49f5-b7e7-435286bbd6d1.jpg', 'da_duyet', 11, NULL, '2026-12-17 10:48:25'),
-(16, '079204001238', '790240098760', '2031-12-17', 'https://ik.imagekit.io/tndrive/tndrive/kyc/6232e4bf-14dc-46d4-86b2-e22311220b45.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/1cf555b5-ac03-430a-b893-6d9c85e27153.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/7a2e55eb-775a-4087-9e64-0eab9f1c7fd4.jpg', 'da_duyet', 11, NULL, '2026-12-17 11:23:57');
+(16, '079204001238', '790240098760', '2031-12-17', 'https://ik.imagekit.io/tndrive/tndrive/kyc/6232e4bf-14dc-46d4-86b2-e22311220b45.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/1cf555b5-ac03-430a-b893-6d9c85e27153.jpg', 'https://ik.imagekit.io/tndrive/tndrive/kyc/7a2e55eb-775a-4087-9e64-0eab9f1c7fd4.jpg', 'da_duyet', 11, NULL, '2026-12-17 11:23:57'),
+(17, '052204005542', '05220400554222', '2026-12-31', 'https://ik.imagekit.io/tndrive/tndrive/kyc/6d0dfad1-b28f-4803-995a-3a2750956cf4.png', 'https://ik.imagekit.io/tndrive/tndrive/kyc/802c1313-2ae0-4b2f-bcf2-be87b3d33fb7.png', 'https://ik.imagekit.io/tndrive/tndrive/kyc/9a8bef48-6fc5-4757-a64d-0b4f5528f208.png', 'cho_duyet', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `lich_bao_duong`
+-- Cấu trúc bảng cho bảng `lich_bao_duong`
 --
 
 DROP TABLE IF EXISTS `lich_bao_duong`;
@@ -467,22 +506,22 @@ CREATE TABLE IF NOT EXISTS `lich_bao_duong` (
 ) ENGINE=MyISAM AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `lich_bao_duong`
+-- Đang đổ dữ liệu cho bảng `lich_bao_duong`
 --
 
 INSERT INTO `lich_bao_duong` (`ma_bao_duong`, `ma_xe`, `bat_dau`, `ket_thuc`, `ly_do`, `anh_minh_chung_url`, `trang_thai`, `chi_phi_du_kien`) VALUES
 (1, 1, '2026-12-04 01:15:00', '2026-12-06 01:15:00', 'aaaa', NULL, 'hoan_tat', 1000000),
 (2, 2, '2026-12-04 01:16:00', '2026-12-06 01:16:00', 'thay nhớt', NULL, 'hoan_tat', 1000000),
 (3, 6, '2026-12-03 08:00:00', '2026-12-05 08:00:00', '[MAU-TN] Thay dầu, kiểm tra phanh và lốp', NULL, 'hoan_tat', 1800000),
-(4, 11, '2026-12-03 08:00:00', '2026-12-05 08:00:00', '[MAU-TN] Thay dầu, kiểm tra phanh và lốp', NULL, 'dang_lam', 1800000),
+(4, 11, '2026-12-03 08:00:00', '2026-12-05 08:00:00', '[MAU-TN] Thay dầu, kiểm tra phanh và lốp', NULL, 'hoan_tat', 1800000),
 (5, 16, '2026-12-03 08:00:00', '2026-12-05 08:00:00', '[MAU-TN] Thay dầu, kiểm tra phanh và lốp', NULL, 'dang_lam', 1800000),
-(6, 4, '2026-12-19 04:07:00', '2026-12-21 04:07:00', 'aaa', NULL, 'du_kien', 1000000),
+(6, 4, '2026-12-19 04:07:00', '2026-12-21 04:07:00', 'aaa', NULL, 'dang_lam', 1000000),
 (7, 1, '2026-12-18 04:13:42', '2026-12-19 04:13:42', 'aaaa', 'https://ik.imagekit.io/tndrive/tndrive/condition/5f0bc9d6-eeaf-4b03-98a3-9019d47e5c3d.jpg', 'dang_lam', 0);
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `lich_lam_viec`
+-- Cấu trúc bảng cho bảng `lich_lam_viec`
 --
 
 DROP TABLE IF EXISTS `lich_lam_viec`;
@@ -500,7 +539,7 @@ CREATE TABLE IF NOT EXISTS `lich_lam_viec` (
 ) ENGINE=MyISAM AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `lich_lam_viec`
+-- Đang đổ dữ liệu cho bảng `lich_lam_viec`
 --
 
 INSERT INTO `lich_lam_viec` (`ma_lich`, `ma_tai_khoan`, `ma_chi_nhanh`, `bat_dau`, `ket_thuc`, `noi_dung`) VALUES
@@ -516,7 +555,7 @@ INSERT INTO `lich_lam_viec` (`ma_lich`, `ma_tai_khoan`, `ma_chi_nhanh`, `bat_dau
 -- --------------------------------------------------------
 
 --
--- Table structure for table `loai_xe`
+-- Cấu trúc bảng cho bảng `loai_xe`
 --
 
 DROP TABLE IF EXISTS `loai_xe`;
@@ -528,7 +567,7 @@ CREATE TABLE IF NOT EXISTS `loai_xe` (
 ) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `loai_xe`
+-- Đang đổ dữ liệu cho bảng `loai_xe`
 --
 
 INSERT INTO `loai_xe` (`ma_loai_xe`, `ten_loai_xe`) VALUES
@@ -541,7 +580,24 @@ INSERT INTO `loai_xe` (`ma_loai_xe`, `ten_loai_xe`) VALUES
 -- --------------------------------------------------------
 
 --
--- Table structure for table `nhan_su_chi_nhanh`
+-- Cấu trúc bảng cho bảng `mau_hop_dong`
+--
+
+DROP TABLE IF EXISTS `mau_hop_dong`;
+CREATE TABLE IF NOT EXISTS `mau_hop_dong` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `branch_id` bigint NOT NULL,
+  `created_by` bigint NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `terms` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_template_branch` (`branch_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Cấu trúc bảng cho bảng `nhan_su_chi_nhanh`
 --
 
 DROP TABLE IF EXISTS `nhan_su_chi_nhanh`;
@@ -555,7 +611,7 @@ CREATE TABLE IF NOT EXISTS `nhan_su_chi_nhanh` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `nhan_su_chi_nhanh`
+-- Đang đổ dữ liệu cho bảng `nhan_su_chi_nhanh`
 --
 
 INSERT INTO `nhan_su_chi_nhanh` (`ma_tai_khoan`, `ma_chi_nhanh`, `ngay_bat_dau`, `dang_lam_viec`) VALUES
@@ -570,7 +626,7 @@ INSERT INTO `nhan_su_chi_nhanh` (`ma_tai_khoan`, `ma_chi_nhanh`, `ngay_bat_dau`,
 -- --------------------------------------------------------
 
 --
--- Table structure for table `phi_phat_sinh`
+-- Cấu trúc bảng cho bảng `phi_phat_sinh`
 --
 
 DROP TABLE IF EXISTS `phi_phat_sinh`;
@@ -598,7 +654,7 @@ CREATE TABLE IF NOT EXISTS `phi_phat_sinh` (
 ) ENGINE=MyISAM AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `phi_phat_sinh`
+-- Đang đổ dữ liệu cho bảng `phi_phat_sinh`
 --
 
 INSERT INTO `phi_phat_sinh` (`ma_khoan_phi`, `ma_don`, `ma_quy_dinh`, `loai`, `loai_phi`, `so_tien`, `ly_do`, `anh_minh_chung_urls`, `ma_thong_bao_phat`, `thoi_gian_vi_pham`, `trang_thai_thu`, `ngay_thu`, `ma_quan_ly_duyet`, `da_duyet`) VALUES
@@ -613,7 +669,7 @@ INSERT INTO `phi_phat_sinh` (`ma_khoan_phi`, `ma_don`, `ma_quy_dinh`, `loai`, `l
 -- --------------------------------------------------------
 
 --
--- Table structure for table `quy_dinh_phi`
+-- Cấu trúc bảng cho bảng `quy_dinh_phi`
 --
 
 DROP TABLE IF EXISTS `quy_dinh_phi`;
@@ -631,7 +687,7 @@ CREATE TABLE IF NOT EXISTS `quy_dinh_phi` (
 ) ENGINE=MyISAM AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `quy_dinh_phi`
+-- Đang đổ dữ liệu cho bảng `quy_dinh_phi`
 --
 
 INSERT INTO `quy_dinh_phi` (`ma_quy_dinh`, `ma_chi_nhanh`, `ten_phi`, `kieu_tinh`, `he_so`, `so_tien_co_dinh`, `dang_ap_dung`, `nhom_phi`) VALUES
@@ -639,8 +695,8 @@ INSERT INTO `quy_dinh_phi` (`ma_quy_dinh`, `ma_chi_nhanh`, `ten_phi`, `kieu_tinh
 (2, 1, 'Vượt giới hạn kilomet (kiểm thử)', 'co_dinh', 1.00, 5000, 1, 'km'),
 (3, 1, 'Vệ sinh nội thất (kiểm thử)', 'co_dinh', 1.00, 200000, 1, 'damage'),
 (4, 1, 'Trầy xước thân xe (kiểm thử)', 'co_dinh', 1.00, 300000, 1, 'damage'),
-(5, 2, 'Trả xe trễ (kiểm thử)', 'co_dinh', 1.00, 100000, 1, 'late'),
-(6, 2, 'Vượt giới hạn kilomet (kiểm thử)', 'co_dinh', 1.00, 5000, 1, 'km'),
+(5, 2, 'Trả xe trễ (kiểm thử)', 'co_dinh', 1.00, 100000, 0, 'late'),
+(6, 2, 'Vượt giới hạn kilomet (kiểm thử)', 'co_dinh', 1.00, 5000, 0, 'km'),
 (7, 2, 'Vệ sinh nội thất (kiểm thử)', 'co_dinh', 1.00, 200000, 1, 'damage'),
 (8, 2, 'Trầy xước thân xe (kiểm thử)', 'co_dinh', 1.00, 300000, 1, 'damage'),
 (9, 3, 'Trả xe trễ (kiểm thử)', 'co_dinh', 1.00, 100000, 1, 'late'),
@@ -651,7 +707,7 @@ INSERT INTO `quy_dinh_phi` (`ma_quy_dinh`, `ma_chi_nhanh`, `ten_phi`, `kieu_tinh
 -- --------------------------------------------------------
 
 --
--- Table structure for table `tai_khoan`
+-- Cấu trúc bảng cho bảng `tai_khoan`
 --
 
 DROP TABLE IF EXISTS `tai_khoan`;
@@ -667,6 +723,8 @@ CREATE TABLE IF NOT EXISTS `tai_khoan` (
   `can_doi_mat_khau` tinyint(1) NOT NULL DEFAULT '0',
   `trang_thai` enum('hoat_dong','tam_khoa','danh_sach_den') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'hoat_dong',
   `ly_do_khoa` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ma_nguoi_khoa` int UNSIGNED DEFAULT NULL,
+  `ngay_khoa` datetime DEFAULT NULL,
   `ngay_tao` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `blacklist_chi_nhanh` json DEFAULT NULL,
   `blacklist_toan_he_thong` json DEFAULT NULL,
@@ -674,32 +732,33 @@ CREATE TABLE IF NOT EXISTS `tai_khoan` (
   PRIMARY KEY (`ma_tai_khoan`),
   UNIQUE KEY `uq_tk_sdt` (`so_dien_thoai`),
   UNIQUE KEY `uq_tk_email` (`email`)
-) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `tai_khoan`
+-- Đang đổ dữ liệu cho bảng `tai_khoan`
 --
 
-INSERT INTO `tai_khoan` (`ma_tai_khoan`, `ho_ten`, `so_dien_thoai`, `email`, `mat_khau_hash`, `mat_khau_tam_ma_hoa`, `vai_tro`, `la_vang_lai`, `can_doi_mat_khau`, `trang_thai`, `ly_do_khoa`, `ngay_tao`, `blacklist_chi_nhanh`, `blacklist_toan_he_thong`, `hang_gplx`) VALUES
-(1, 'Nguyen Minh Anh', '0901234567', 'khach@demo.tndrive.vn', '$2a$10$au6P0ocvpRj6zpv2/.jWCeK/b17TMeyIQzEl5OY7w5qtEz5MCn8ny', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-11-30 21:20:07', NULL, NULL, NULL),
-(2, 'Pham Hoang Nam', '0902222222', 'staff@demo.tndrive.vn', '$2a$10$au6P0ocvpRj6zpv2/.jWCeK/b17TMeyIQzEl5OY7w5qtEz5MCn8ny', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, '2026-11-30 21:20:07', NULL, NULL, ''),
-(3, 'Nguyễn Thanh Vũ', '0394204003', NULL, '$2a$10$B0ropoAhflv8Q5Kmgt6FUey0K9oIj1i.8.dftXYpDm9qK4ktTZ/Cq', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-11-30 22:08:25', NULL, NULL, NULL),
-(4, 'Nguyễn Thanh Nguyên', '0335534184', NULL, '$2a$10$.tYLdOJM8FYYApzoZGCP0Oqyspt6isWv4B9HG.c8OjmSPW4EweWz2', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-11-30 22:23:25', NULL, NULL, 'B'),
-(6, 'TN DRIVE Admin', '0333461614', NULL, '$2a$10$AjkcLwA4iT/iboWn8yu.m.NPUpLMJ8a97s6ZlO3nN4V3zvHeVCtuq', NULL, 'quan_tri', 0, 0, 'hoat_dong', NULL, '2026-12-02 23:05:32', NULL, NULL, NULL),
-(7, 'Hồ Quốc Thịnh', '0900000001', NULL, '$2a$10$RsyDrnrxYyHseKuzLrFxZe52bsOOhPr79XTGeWMUBj8Gm3IwLIKy2', NULL, 'quan_ly', 0, 1, 'tam_khoa', NULL, '2026-12-02 23:20:55', NULL, NULL, ''),
-(8, 'Lê Thị Loan', '0982343242', NULL, '$2a$10$j4tCKNImn.AJRZNPR.XF/uVg7VZn6/wpLYRNBsaXUW3QQVK3sGWDm', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, '2026-12-03 00:07:17', NULL, NULL, ''),
-(10, 'Nguyễn Thị Lệ Quyên', '0827270272', NULL, '$2a$10$Kpgl2Y9ssBBUSCbRoPnd9umtuOphsolKAazKS9prpGYPQwjhO6aHO', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-12-03 01:21:13', NULL, NULL, 'B'),
-(11, 'Liễu Như Yên', '0967384767', NULL, '$2a$10$FG3YJdXANQFBrjJaezFpY./o2.xVKczkR0W5d4bIruGXSsBhapQaS', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, '2026-12-03 02:13:57', NULL, NULL, ''),
-(12, 'Diệp Vấn', '0947879845', NULL, '$2a$10$8eUNNvo2pcimGBKXQxyuPOTyZcqh7lwYsOf66j.gcbC8.zQxO0DgO', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, '2026-12-03 09:10:55', NULL, NULL, ''),
-(13, 'Trần Minh Khôi', '0918472639', NULL, '$2a$10$REJPMpyTz0yvHI1i/0F87eOCm1Cpf9uIGlKA40uZiSO0ABPrRfEt2', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, '2026-12-05 16:39:29', NULL, NULL, ''),
-(14, 'Nguyễn Minh Trí', '0918472638', NULL, '$2a$10$NzlXo25eQBVKueWdN1Afj.VdVJk96U3wNcDDv4QAR.ApXDd6/rSYi', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, '2026-12-08 15:25:14', NULL, NULL, ''),
-(15, 'Nguyệt Anh', '0827270274', NULL, '$2a$10$ak.fUD1eDdId2ZLxBh/Vn.7gESrHm6bY4rydvt54qYvooSvN9DnuO', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-12-17 10:28:03', '[]', NULL, 'B'),
-(16, 'Thanh Nguyên', '0947879848', NULL, '$2a$10$WMrf/xG5BncxV./7HRzeheB0VeUbTCUdRvhxgwgZR7TxGZ2p0KRo2', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, '2026-12-17 11:19:01', NULL, NULL, 'B');
+INSERT INTO `tai_khoan` (`ma_tai_khoan`, `ho_ten`, `so_dien_thoai`, `email`, `mat_khau_hash`, `mat_khau_tam_ma_hoa`, `vai_tro`, `la_vang_lai`, `can_doi_mat_khau`, `trang_thai`, `ly_do_khoa`, `ma_nguoi_khoa`, `ngay_khoa`, `ngay_tao`, `blacklist_chi_nhanh`, `blacklist_toan_he_thong`, `hang_gplx`) VALUES
+(1, 'Nguyen Minh Anh', '0901234567', 'khach@demo.tndrive.vn', '$2a$10$au6P0ocvpRj6zpv2/.jWCeK/b17TMeyIQzEl5OY7w5qtEz5MCn8ny', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-11-30 21:20:07', NULL, NULL, NULL),
+(2, 'Pham Hoang Nam', '0902222222', 'staff@demo.tndrive.vn', '$2a$10$au6P0ocvpRj6zpv2/.jWCeK/b17TMeyIQzEl5OY7w5qtEz5MCn8ny', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-11-30 21:20:07', NULL, NULL, 'B1'),
+(3, 'Nguyễn Thanh Vũ', '0394204003', NULL, '$2a$10$B0ropoAhflv8Q5Kmgt6FUey0K9oIj1i.8.dftXYpDm9qK4ktTZ/Cq', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-11-30 22:08:25', NULL, NULL, NULL),
+(4, 'Nguyễn Thanh Nguyên', '0335534184', NULL, '$2a$10$.tYLdOJM8FYYApzoZGCP0Oqyspt6isWv4B9HG.c8OjmSPW4EweWz2', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-11-30 22:23:25', NULL, NULL, 'B'),
+(6, 'TN DRIVE Admin', '0333461614', NULL, '$2a$10$AjkcLwA4iT/iboWn8yu.m.NPUpLMJ8a97s6ZlO3nN4V3zvHeVCtuq', NULL, 'quan_tri', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-02 23:05:32', NULL, NULL, NULL),
+(7, 'Hồ Quốc Thịnh', '0900000001', NULL, '$2a$10$RsyDrnrxYyHseKuzLrFxZe52bsOOhPr79XTGeWMUBj8Gm3IwLIKy2', NULL, 'quan_ly', 0, 1, 'tam_khoa', 'Nghỉ việc', 6, '2026-12-19 18:50:18', '2026-12-02 23:20:55', NULL, NULL, ''),
+(8, 'Lê Thị Loan', '0982343242', NULL, '$2a$10$j4tCKNImn.AJRZNPR.XF/uVg7VZn6/wpLYRNBsaXUW3QQVK3sGWDm', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-03 00:07:17', NULL, NULL, ''),
+(10, 'Nguyễn Thị Lệ Quyên', '0827270272', NULL, '$2a$10$Kpgl2Y9ssBBUSCbRoPnd9umtuOphsolKAazKS9prpGYPQwjhO6aHO', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-03 01:21:13', NULL, NULL, 'B'),
+(11, 'Liễu Như Yên', '0967384767', NULL, '$2a$10$FG3YJdXANQFBrjJaezFpY./o2.xVKczkR0W5d4bIruGXSsBhapQaS', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-03 02:13:57', NULL, NULL, ''),
+(12, 'Diệp Vấn', '0947879845', NULL, '$2a$10$8eUNNvo2pcimGBKXQxyuPOTyZcqh7lwYsOf66j.gcbC8.zQxO0DgO', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-03 09:10:55', NULL, NULL, ''),
+(13, 'Trần Minh Khôi', '0918472639', NULL, '$2a$10$REJPMpyTz0yvHI1i/0F87eOCm1Cpf9uIGlKA40uZiSO0ABPrRfEt2', NULL, 'quan_ly', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-05 16:39:29', NULL, NULL, ''),
+(14, 'Nguyễn Minh Trí', '0918472638', NULL, '$2a$10$NzlXo25eQBVKueWdN1Afj.VdVJk96U3wNcDDv4QAR.ApXDd6/rSYi', NULL, 'nhan_vien', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-08 15:25:14', NULL, NULL, ''),
+(15, 'Nguyệt Anh', '0827270274', NULL, '$2a$10$ak.fUD1eDdId2ZLxBh/Vn.7gESrHm6bY4rydvt54qYvooSvN9DnuO', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-17 10:28:03', '[]', NULL, 'B'),
+(16, 'Thanh Nguyên', '0947879848', NULL, '$2a$10$WMrf/xG5BncxV./7HRzeheB0VeUbTCUdRvhxgwgZR7TxGZ2p0KRo2', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-17 11:19:01', NULL, NULL, 'B'),
+(18, 'Nguyễn Văn A', '0333461613', NULL, '$2a$10$twEK93YQ4aw/pijrsiygUOs/iWNqBgkAQJ701IAXdR0eTSJwxzLw6', NULL, 'khach_hang', 0, 0, 'hoat_dong', NULL, NULL, NULL, '2026-12-19 00:47:27', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `voucher`
+-- Cấu trúc bảng cho bảng `voucher`
 --
 
 DROP TABLE IF EXISTS `voucher`;
@@ -722,22 +781,22 @@ CREATE TABLE IF NOT EXISTS `voucher` (
 ) ENGINE=MyISAM AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `voucher`
+-- Đang đổ dữ liệu cho bảng `voucher`
 --
 
 INSERT INTO `voucher` (`ma_voucher`, `ma_code`, `ma_chi_nhanh`, `kieu_giam`, `gia_tri`, `don_toi_thieu`, `giam_toi_da`, `so_luot_toi_da`, `so_luot_da_dung`, `ngay_bat_dau`, `ngay_ket_thuc`, `dang_ap_dung`) VALUES
-(1, 'TN2026', NULL, 'phan_tram', 5, 500, NULL, 50, 0, '2026-12-03 01:28:00', '2027-02-06 01:28:00', 1),
+(1, 'TN2026', NULL, 'phan_tram', 5, 500, NULL, 50, 1, '2026-12-03 01:28:00', '2027-02-06 01:28:00', 1),
 (2, 'MAU-TN-GLOBAL10', NULL, 'phan_tram', 10, 500000, 150000, 100, 0, '2026-11-03 00:00:00', '2027-03-03 00:00:00', 1),
 (3, 'MAU-TN-CN1', 1, 'so_tien', 50000, 500000, NULL, 50, 0, '2026-11-03 00:00:00', '2027-03-03 00:00:00', 1),
 (4, 'MAU-TN-CN2', 2, 'so_tien', 50000, 500000, NULL, 50, 0, '2026-11-03 00:00:00', '2027-03-03 00:00:00', 1),
 (5, 'MAU-TN-CN3', 3, 'so_tien', 50000, 500000, NULL, 50, 0, '2026-11-03 00:00:00', '2027-03-03 00:00:00', 1),
 (6, 'SALE_T12', NULL, 'phan_tram', 10, 100000, NULL, 50, 0, '2026-12-08 15:30:00', '2026-12-09 15:30:00', 0),
-(7, 'TN333', 1, 'phan_tram', 10, 300000, NULL, 50, 0, '2026-12-17 11:32:00', '2027-01-16 11:32:00', 1);
+(7, 'TN333', 1, 'phan_tram', 10, 300000, NULL, 50, 1, '2026-12-17 11:32:00', '2027-01-16 11:32:00', 1);
 
 -- --------------------------------------------------------
 
 --
--- Table structure for table `xe`
+-- Cấu trúc bảng cho bảng `xe`
 --
 
 DROP TABLE IF EXISTS `xe`;
@@ -766,7 +825,7 @@ CREATE TABLE IF NOT EXISTS `xe` (
 ) ENGINE=MyISAM AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
--- Dumping data for table `xe`
+-- Đang đổ dữ liệu cho bảng `xe`
 --
 
 INSERT INTO `xe` (`ma_xe`, `bien_so`, `ma_chi_nhanh`, `ma_loai_xe`, `ma_hang_xe`, `dong_xe`, `so_cho`, `nam_san_xuat`, `mau_sac`, `gia_theo_ngay`, `gia_theo_gio`, `so_km`, `nhien_lieu_phan_tram`, `trang_thai`, `anh_dai_dien_url`, `anh_xe_urls`) VALUES
@@ -780,7 +839,7 @@ INSERT INTO `xe` (`ma_xe`, `bien_so`, `ma_chi_nhanh`, `ma_loai_xe`, `ma_hang_xe`
 (8, 'TN-MAU-2-1', 2, 1, 1, 'Toyota Vios', 5, 2023, 'Trắng', 680000, 97000, 22500, 80, 'san_sang', 'https://ik.imagekit.io/tndrive/tndrive/vehicle/cd3e4b77-5659-4376-bf8b-60f568fe1e1c.jpg', NULL),
 (9, 'TN-MAU-2-2', 2, 3, 2, 'Mitsubishi Xpander', 7, 2023, 'Trắng', 980000, 140000, 18400, 80, 'san_sang', 'https://ik.imagekit.io/tndrive/tndrive/vehicle/daa68572-2cdc-49d7-8e57-ade40fd9f831.jpg', NULL),
 (10, 'TN-MAU-2-3', 2, 2, 3, 'Mazda CX-5', 5, 2023, 'Trắng', 1090000, 156000, 17600, 80, 'san_sang', NULL, NULL),
-(11, 'TN-MAU-2-4', 2, 1, 5, 'Hyundai Accent', 5, 2023, 'Trắng', 650000, 93000, 41000, 80, 'bao_duong', NULL, NULL),
+(11, 'TN-MAU-2-4', 2, 1, 5, 'Hyundai Accent', 5, 2023, 'Trắng', 650000, 93000, 41000, 80, 'can_ve_sinh', NULL, NULL),
 (12, 'TN-MAU-2-5', 2, 3, 6, 'Kia Carnival', 7, 2023, 'Trắng', 1590000, 227000, 31000, 80, 'san_sang', NULL, NULL),
 (13, 'TN-MAU-3-1', 3, 1, 1, 'Toyota Vios', 5, 2023, 'Trắng', 680000, 97000, 22500, 80, 'san_sang', NULL, NULL),
 (14, 'TN-MAU-3-2', 3, 3, 2, 'Mitsubishi Xpander', 7, 2023, 'Trắng', 980000, 140000, 18400, 80, 'san_sang', NULL, NULL),
@@ -790,11 +849,11 @@ INSERT INTO `xe` (`ma_xe`, `bien_so`, `ma_chi_nhanh`, `ma_loai_xe`, `ma_hang_xe`
 (18, '62AG-05270', 1, 3, 7, '2016', 5, NULL, NULL, 700000, 100000, 0, 100, 'san_sang', 'https://ik.imagekit.io/tndrive/tndrive/vehicle/433c81b8-689b-4800-9249-faa8db16f3c2.jpg', NULL);
 
 --
--- Constraints for dumped tables
+-- Ràng buộc đối với các bảng kết xuất
 --
 
 --
--- Constraints for table `nhan_su_chi_nhanh`
+-- Ràng buộc cho bảng `nhan_su_chi_nhanh`
 --
 ALTER TABLE `nhan_su_chi_nhanh`
   ADD CONSTRAINT `fk_ns_cn` FOREIGN KEY (`ma_chi_nhanh`) REFERENCES `chi_nhanh` (`ma_chi_nhanh`) ON DELETE RESTRICT ON UPDATE RESTRICT,

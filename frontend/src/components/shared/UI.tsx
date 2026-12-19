@@ -122,6 +122,12 @@ export const Field = ({
   max,
   step,
   readOnly = false,
+  inputMode,
+  maxLength,
+  pattern,
+  title,
+  autoComplete,
+  onInput,
 }: {
   label: string;
   name: string;
@@ -133,6 +139,12 @@ export const Field = ({
   max?: string | number;
   step?: string;
   readOnly?: boolean;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
+  maxLength?: number;
+  pattern?: string;
+  title?: string;
+  autoComplete?: string;
+  onInput?: React.FormEventHandler<HTMLInputElement>;
 }) => (
   <label className="field">
     <span>
@@ -149,6 +161,12 @@ export const Field = ({
       max={max}
       step={step}
       readOnly={readOnly}
+      inputMode={inputMode}
+      maxLength={maxLength}
+      pattern={pattern}
+      title={title}
+      autoComplete={autoComplete}
+      onInput={onInput}
     />
   </label>
 );
@@ -159,19 +177,30 @@ export const Select = ({
   options,
   defaultValue,
   required = false,
+  placeholder,
 }: {
   label: string;
   name: string;
   options: Array<{ value: string; label: string }>;
   defaultValue?: string;
   required?: boolean;
+  placeholder?: string;
 }) => (
   <label className="field">
     <span>
       {label}
       {required && <b> *</b>}
     </span>
-    <select name={name} defaultValue={defaultValue} required={required}>
+    <select
+      name={name}
+      defaultValue={defaultValue ?? (placeholder !== undefined ? "" : undefined)}
+      required={required}
+    >
+      {placeholder !== undefined && (
+        <option value="" disabled>
+          {placeholder}
+        </option>
+      )}
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -180,6 +209,7 @@ export const Select = ({
     </select>
   </label>
 );
+
 
 export const Textarea = ({
   label,
@@ -738,18 +768,27 @@ export function FormPopup({
   );
 }
 
-export const FormActions = ({ label = "Lưu thông tin", onCancel }: { label?: string; onCancel?: () => void }) => (
+export const FormActions = ({
+  label = "Lưu thông tin",
+  onCancel,
+  disabled = false,
+}: {
+  label?: string;
+  onCancel?: () => void;
+  disabled?: boolean;
+}) => (
   <div className="form-actions">
     {onCancel && (
       <Button secondary onClick={onCancel}>
         Hủy
       </Button>
     )}
-    <Button type="submit">
+    <Button type="submit" disabled={disabled}>
       <Check size={17} />
       {label}
     </Button>
   </div>
 );
+
 
 export const formatBooking = (b: Booking) => `${b.id} · ${dt(b.start)} – ${dt(b.end)}`;

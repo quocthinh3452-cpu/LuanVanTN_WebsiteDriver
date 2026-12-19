@@ -54,9 +54,9 @@ final class OperationsQueries extends SqlSupport {
                         }
                 )).toList();
 
-        String peopleSql = "SELECT t.ma_tai_khoan,t.ho_ten,t.so_dien_thoai,t.vai_tro,t.trang_thai,t.hang_gplx,t.ngay_tao,t.ly_do_khoa,t.blacklist_chi_nhanh,t.blacklist_toan_he_thong,(t.can_doi_mat_khau=1 AND t.mat_khau_tam_ma_hoa IS NOT NULL) has_initial_password, (SELECT MIN(n.ma_chi_nhanh) FROM nhan_su_chi_nhanh n WHERE n.ma_tai_khoan=t.ma_tai_khoan AND n.dang_lam_viec=1) branch FROM tai_khoan t";
+        String peopleSql = "SELECT t.ma_tai_khoan,t.ho_ten,t.so_dien_thoai,t.vai_tro,t.trang_thai,t.hang_gplx,t.ngay_tao,t.ly_do_khoa,t.ma_nguoi_khoa,t.ngay_khoa,(SELECT k.ho_ten FROM tai_khoan k WHERE k.ma_tai_khoan=t.ma_nguoi_khoa) locked_by_name,t.blacklist_chi_nhanh,t.blacklist_toan_he_thong,(t.can_doi_mat_khau=1 AND t.mat_khau_tam_ma_hoa IS NOT NULL) has_initial_password, (SELECT MIN(n.ma_chi_nhanh) FROM nhan_su_chi_nhanh n WHERE n.ma_tai_khoan=t.ma_tai_khoan AND n.dang_lam_viec=1) branch FROM tai_khoan t";
         var rawPeople = a.admin()
-                ? rows(peopleSql+" WHERE NOT EXISTS(SELECT 1 FROM tn_drive_archive.locked_account z WHERE z.account_id=t.ma_tai_khoan)")
+                ? rows(peopleSql)
                 : rows(peopleSql + " WHERE EXISTS(SELECT 1 FROM nhan_su_chi_nhanh n WHERE n.ma_tai_khoan=t.ma_tai_khoan AND n.ma_chi_nhanh=? AND n.dang_lam_viec=1) OR EXISTS(SELECT 1 FROM don_thue d WHERE d.ma_khach_hang=t.ma_tai_khoan AND d.ma_chi_nhanh=?)",
                 a.branch(), a.branch());
 
@@ -78,7 +78,7 @@ final class OperationsQueries extends SqlSupport {
                             "source", "admin",
                             "reason", s(r, "ly_do_khoa"),
                             "evidence", "",
-                            "createdAt", time(r.get("ngay_tao"))
+                            "createdAt", r.get("ngay_khoa") != null ? time(r.get("ngay_khoa")) : time(r.get("ngay_tao"))
                     ));
                 } else {
                     blacklist.addAll(global);
@@ -98,7 +98,11 @@ final class OperationsQueries extends SqlSupport {
                     },
                     "branchId", key("b", r.get("branch")),
                     "active", "hoat_dong".equals(s(r, "trang_thai")),
+                    "status", s(r, "trang_thai"),
                     "lockReason", s(r, "ly_do_khoa"),
+                    "lockedBy", key("u", r.get("ma_nguoi_khoa")),
+                    "lockedByName", s(r, "locked_by_name"),
+                    "lockedAt", time(r.get("ngay_khoa")),
                     "licenseClass", s(r, "hang_gplx"),
                     "createdAt", time(r.get("ngay_tao"))
             );
@@ -313,8 +317,8 @@ final class OperationsQueries extends SqlSupport {
                 "maintenance", maintenance,
                 "fees", fees,
                 "reviews", reviews,
-                "archive", a.admin()?rows("SELECT * FROM tn_drive_archive.locked_account ORDER BY locked_at DESC"):List.of(),
-                "contracts", scoped(a,"SELECT booking_id,body,accepted_at,accepted_by FROM tn_drive_archive.contracts WHERE 1=1","branch_id"),
+                "archive", List.of(),
+                "contracts", scoped(a,"SELECT booking_id,body,accepted_at,accepted_by FROM hop_dong WHERE 1=1","branch_id"),
                 "blacklist", blacklist,
                 "phiPhatSinh", fines,
                 "categories", categories,

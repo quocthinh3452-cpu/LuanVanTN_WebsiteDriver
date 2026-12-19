@@ -7,7 +7,7 @@ import java.util.*;
 public final class RentalDocuments {
     private RentalDocuments(){}
     public static String terms(JdbcTemplate db,Object branch){
-        var list=db.queryForList("SELECT id,terms FROM tn_drive_archive.contract_template WHERE branch_id=? ORDER BY id DESC LIMIT 1",branch);
+        var list=db.queryForList("SELECT id,terms FROM mau_hop_dong WHERE branch_id=? ORDER BY id DESC LIMIT 1",branch);
         if(!list.isEmpty())return "Điều khoản · Bản #"+list.get(0).get("id")+"\n"+list.get(0).get("terms");
         return """
             Điều khoản · Mẫu mặc định
@@ -46,14 +46,14 @@ public final class RentalDocuments {
     private static long amount(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
     public static void save(JdbcTemplate db,long id,String body,String actor){
         if(db.update("""
-            INSERT INTO tn_drive_archive.contracts(booking_id,customer_id,branch_id,accepted_by,body)
+            INSERT INTO hop_dong(booking_id,customer_id,branch_id,accepted_by,body)
             SELECT ma_don,ma_khach_hang,ma_chi_nhanh,?,? FROM don_thue WHERE ma_don=? AND trang_thai='cho_coc'
             """,actor,body,id)!=1)throw new IllegalArgumentException("Không lưu được hợp đồng");
     }
     public static void submit(JdbcTemplate db,long user,String ccid,String license,String grade,LocalDate expiry,String front,String back,String photo){
         if(ccid==null||!ccid.matches("[0-9]{12}")||license==null||!license.matches("[A-Za-z0-9]{6,20}")||
-           grade==null||!Set.of("B","B1","B2","C","C1","D","D1","D2","E").contains(grade)||expiry==null||
-           expiry.isBefore(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))))
+                grade==null||!Set.of("B","B1","B2","C","C1","D","D1","D2","E").contains(grade)||expiry==null||
+                expiry.isBefore(LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))))
             throw new IllegalArgumentException("Kiểm tra CCCD, số, hạng và hạn GPLX");
         for(String url:new String[]{front,back,photo})if(url==null||!url.startsWith("https://")||!url.contains("/tndrive/kyc/")||url.length()>500)
             throw new IllegalArgumentException("Cần đủ ảnh hai mặt CCCD và GPLX đã tải lên");

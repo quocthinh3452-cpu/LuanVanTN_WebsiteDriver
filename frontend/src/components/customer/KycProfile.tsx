@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { UserRound, UploadCloud } from "lucide-react";
 import type { Kyc } from "@/lib/types";
 import { useStore } from "../shared/Store";
@@ -9,14 +9,62 @@ import { getPhoto, isImage, makeId, kycStatus } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
 
+const LICENSE_CLASSES = ["B", "B1", "B2", "C", "C1", "D", "D1", "D2", "E"];
+
+type SubmitPhase = "idle" | "verifying" | "uploading";
+
+type VerifyFeedback = {
+  tone: "error" | "warning";
+  title: string;
+  items: string[];
+};
+
+type SubmitNotice = {
+  title: string;
+  items: string[];
+};
+
+function getTodayLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function validateCccdStructure(ccid: string): string | null {
+  if (!/^\d{12}$/.test(ccid)) {
+    return "Số CCCD phải gồm đúng 12 chữ số.";
+  }
+  const provinceCode = Number(ccid.slice(0, 3));
+  const genderCentury = Number(ccid[3]);
+  const birthYear = (genderCentury <= 1 ? 1900 : 2000) + Number(ccid.slice(4, 6));
+  const currentYear = new Date().getFullYear();
+
+  if (
+    provinceCode < 1 ||
+    provinceCode > 96 ||
+    genderCentury > 3 ||
+    birthYear < 1920 ||
+    birthYear > currentYear
+  ) {
+    return "Số CCCD không đúng cấu trúc hợp lệ.";
+  }
+  if (currentYear - birthYear < 18) {
+    return "Người thuê xe tự lái phải từ đủ 18 tuổi trở lên (theo năm sinh trên CCCD).";
+  }
+  return null;
+}
+
 export function KycProfile() {
   const { db, session, authHeader, mutate, toast } = useStore();
-  const [submitting, setSubmitting] = useState(false);
+  const [phase, setPhase] = useState<SubmitPhase>("idle");
   const [openForm, setOpenForm] = useState(false);
+  const [feedback, setFeedback] = useState<VerifyFeedback | null>(null);
+  const [submitNotice, setSubmitNotice] = useState<SubmitNotice | null>(null);
 
-  const formRef = useRef<HTMLFormElement>(null);
-  const ocrBannerRef = useRef<HTMLDivElement>(null);
-  const scanningRef = useRef(false);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const busy = phase !== "idle";
 
   const person = db.people.find((p) => p.id === session?.personId && p.role === "customer");
   const kyc = db.kycs.find((x) => x.personId === person?.id);
@@ -62,6 +110,12 @@ export function KycProfile() {
     };
   }, [authHeader, person?.id]);
 
+  useEffect(() => {
+    if (feedback) {
+      feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [feedback]);
+
   if (!person)
     return (
       <div className="container public-page">
@@ -78,129 +132,91 @@ export function KycProfile() {
   const currentPersonId = person.id,
     currentPhone = person.phone;
 
-  function showOcrBanner(text: string, tone: "info" | "success" | "warning") {
-    const el = ocrBannerRef.current;
-    if (!el) return;
-    if (!text) {
-      el.style.display = "none";
-      el.textContent = "";
-      return;
-    }
-    el.style.display = "block";
-    el.textContent = text;
-    if (tone === "success") {
-      el.style.background = "#ecfdf5";
-      el.style.color = "#065f46";
-      el.style.border = "1px solid #a7f3d0";
-    } else if (tone === "warning") {
-      el.style.background = "#fffbeb";
-      el.style.color = "#92400e";
-      el.style.border = "1px solid #fde68a";
-    } else {
-      el.style.background = "#eff6ff";
-      el.style.color = "#1e40af";
-      el.style.border = "1px solid #bfdbfe";
-    }
-  }
-
-  function fillFormField(fieldName: string, value: string) {
-    if (!value || !formRef.current) return;
-    const element = formRef.current.elements.namedItem(fieldName) as HTMLInputElement | HTMLSelectElement | null;
-    if (element) {
-      element.value = value;
-    }
-  }
-
-  async function handleFormChange(e: ChangeEvent<HTMLFormElement>) {
-    if (!(e.target instanceof HTMLInputElement) || e.target.type !== "file") return;
-    const target = e.target;
-
-    let docType: "cccd" | "gplx" | null = null;
-    if (target.name === "ccPhoto") docType = "cccd";
-    if (target.name === "gpPhoto") docType = "gplx";
-    if (!docType) return;
-
-    const file = target.files?.[0];
-    if (!file) return;
-
-    if (!isImage(file)) {
-      showOcrBanner("Ảnh phải là JPG/PNG và dưới 5MB.", "warning");
-      return;
-    }
-    if (!authHeader) {
-      showOcrBanner("Phiên đăng nhập hết hạn, vui lòng đăng nhập lại.", "warning");
-      return;
-    }
-
-    scanningRef.current = true;
-    showOcrBanner(`Đang quét OCR ảnh ${docType === "cccd" ? "CCCD mặt trước" : "GPLX"}...`, "info");
-
-    try {
-      const res = await tnDriveApi.scanKycDocument(authHeader, docType, file);
-
-      if (docType === "cccd") {
-        fillFormField("ccid", res.idNumber);
-        showOcrBanner(
-          res.demoMode
-            ? `Đã quét thử (Demo) CCCD: ${res.idNumber}. Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`
-            : `Đã tự động điền số CCCD (${res.idNumber}). Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`,
-          "success",
-        );
-      } else {
-        fillFormField("license", res.idNumber);
-        fillFormField("expiry", res.expiryDate);
-        if (["B", "B1", "B2", "C", "C1", "D", "D1", "D2", "E"].includes(res.licenseClass)) {
-          fillFormField("class", res.licenseClass);
-        }
-        showOcrBanner(
-          res.demoMode
-            ? `Đã quét thử (Demo) GPLX: ${res.idNumber}. Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`
-            : `Đã tự động điền thông tin GPLX (${res.idNumber}). Hãy chọn đủ 3 ảnh và kiểm tra lại trước khi gửi.`,
-          "success",
-        );
-      }
-    } catch (err: any) {
-      showOcrBanner(
-        err?.message || "Không nhận diện được chữ từ ảnh, bạn có thể nhập thông tin thủ công.",
-        "warning",
-      );
-    } finally {
-      scanningRef.current = false;
-    }
+  function closeModal() {
+    if (busy) return;
+    setFeedback(null);
+    setOpenForm(false);
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (submitting || scanningRef.current) return;
+    if (busy) return;
 
     const form = e.currentTarget;
     const f = new FormData(form),
       ccid = String(f.get("ccid") || "").trim(),
-      license = String(f.get("license") || "").trim(),
-      className = String(f.get("class") || ""),
-      expiry = String(f.get("expiry") || "");
+      license = String(f.get("license") || "").trim().toUpperCase(),
+      className = String(f.get("class") || "").trim().toUpperCase(),
+      expiry = String(f.get("expiry") || "").trim();
     const ccPhoto = getPhoto(f, "ccPhoto"),
       gpPhoto = getPhoto(f, "gpPhoto"),
       backPhoto = getPhoto(f, "backPhoto");
 
-    if (
-      !/^\d{12}$/.test(ccid) ||
-      !/^[A-Za-z0-9]{6,20}$/.test(license) ||
-      !className ||
-      !expiry ||
-      new Date(expiry + "T23:59:59").getTime() < Date.now()
-    ) {
-      toast("CCCD phải đủ 12 số, GPLX từ 6 đến 20 chữ hoặc số và ngày hết hạn phải hợp lệ.", "bad");
-      return;
+    const clientErrors: string[] = [];
+    const cccdError = validateCccdStructure(ccid);
+    if (cccdError) clientErrors.push(cccdError);
+    if (!/^[A-Za-z0-9]{6,20}$/.test(license)) {
+      clientErrors.push("Số GPLX gồm 6 đến 20 ký tự chữ hoặc số.");
+    }
+    if (!LICENSE_CLASSES.includes(className)) {
+      clientErrors.push("Vui lòng chọn hạng GPLX hợp lệ.");
+    }
+    if (!expiry || expiry < getTodayLocal()) {
+      clientErrors.push("Ngày hết hạn GPLX phải từ hôm nay trở đi.");
     }
     if (!isImage(ccPhoto) || !isImage(gpPhoto) || !isImage(backPhoto)) {
-      toast("Ảnh CCCD/GPLX phải là JPG/PNG và dưới 5MB.", "bad");
+      clientErrors.push("Cả 3 ảnh CCCD/GPLX phải là JPG/PNG và dưới 5MB.");
+    }
+
+    if (clientErrors.length > 0) {
+      setFeedback({
+        tone: "error",
+        title: "Vui lòng kiểm tra lại thông tin:",
+        items: clientErrors,
+      });
+      toast(clientErrors[0], "bad");
       return;
     }
 
-    setSubmitting(true);
+    if (!authHeader) {
+      const msg = "Vui lòng đăng nhập lại.";
+      setFeedback({ tone: "error", title: "Phiên đăng nhập hết hạn:", items: [msg] });
+      toast(msg, "bad");
+      return;
+    }
+
+    setFeedback(null);
+
     try {
-      if (!authHeader) throw Error("Vui lòng đăng nhập lại.");
+      // Bước 1: Kiểm tra cục bộ (SHA-256 chống trùng ảnh, trùng DB) + Gemini sàng lọc kiểu fail-safe
+      setPhase("verifying");
+      const verifyRes = await tnDriveApi.verifyKycImages(authHeader, {
+        cccdFront: ccPhoto!,
+        cccdBack: backPhoto!,
+        gplx: gpPhoto!,
+        soCccd: ccid,
+        soGplx: license,
+        hangGplx: className,
+        ngayHetHanGplx: expiry,
+      });
+
+      const issues = (verifyRes.issues ?? []).filter(Boolean);
+      const warnings = (verifyRes.warnings ?? []).filter(Boolean);
+
+      if (!verifyRes.passed) {
+        setFeedback({
+          tone: "error",
+          title: verifyRes.summary || "Ảnh giấy tờ chưa đạt yêu cầu, vui lòng kiểm tra lại:",
+          items: issues.length
+            ? issues
+            : ["Vui lòng chụp rõ nét, đúng mặt giấy tờ và đối chiếu lại thông tin đã nhập."],
+        });
+        toast("Ảnh giấy tờ chưa hợp lệ, vui lòng xem chi tiết trong cửa sổ.", "bad");
+        return;
+      }
+
+      // Bước 2: Đạt tầng lọc (hoặc AI fail-safe chuyển duyệt tay) -> upload ImageKit và lưu hồ sơ KYC
+      setPhase("uploading");
       const [frontUrl, backUrl, licenseUrl] = await Promise.all([
         uploadImage(authHeader, ccPhoto!, "kyc"),
         uploadImage(authHeader, backPhoto!, "kyc"),
@@ -230,16 +246,40 @@ export function KycProfile() {
         status: "pending",
       };
       mutate((d) => ({ ...d, kycs: [...d.kycs.filter((x) => x.personId !== currentPersonId), item] }));
-      toast("Đã gửi hồ sơ KYC, chờ nhân viên thẩm định.");
-      showOcrBanner("", "info");
+
+      if (warnings.length > 0) {
+        setSubmitNotice({
+          title: verifyRes.summary || "Đã gửi hồ sơ KYC kèm lưu ý:",
+          items: warnings,
+        });
+        toast("Đã gửi hồ sơ KYC. Vui lòng xem lưu ý trên trang.");
+      } else {
+        setSubmitNotice(null);
+        toast("Ảnh giấy tờ hợp lệ. Đã gửi hồ sơ KYC, chờ nhân viên thẩm định.");
+      }
+
+      setFeedback(null);
       form.reset();
       setOpenForm(false);
     } catch (err: any) {
-      toast(err?.message || "Gửi hồ sơ KYC thất bại.", "bad");
+      const message = err?.message || "Gửi hồ sơ KYC thất bại.";
+      setFeedback({
+        tone: "error",
+        title: "Chưa thể hoàn tất gửi hồ sơ:",
+        items: [message],
+      });
+      toast(message, "bad");
     } finally {
-      setSubmitting(false);
+      setPhase("idle");
     }
   }
+
+  const submitLabel =
+    phase === "verifying"
+      ? "Đang kiểm tra ảnh..."
+      : phase === "uploading"
+        ? "Đang tải ảnh & gửi..."
+        : "Gửi thẩm định KYC";
 
   return (
     <div className="container public-page">
@@ -252,7 +292,14 @@ export function KycProfile() {
             <Link className="btn btn-secondary" href="/customer/don-thue">
               Đơn thuê của tôi
             </Link>
-            <button type="button" className="btn" onClick={() => setOpenForm(true)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setFeedback(null);
+                setOpenForm(true);
+              }}
+            >
               <UploadCloud size={17} /> {kyc ? "Cập nhật hồ sơ KYC" : "Tải hồ sơ KYC"}
             </button>
           </div>
@@ -268,6 +315,16 @@ export function KycProfile() {
             </Pill>
           </div>
           {kyc?.reason && <Notice type="warning">Lý do từ chối: {kyc.reason}</Notice>}
+          {kyc?.status === "pending" && submitNotice && (
+            <Notice type="warning">
+              <b>{submitNotice.title}</b>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                {submitNotice.items.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </Notice>
+          )}
           {kyc ? (
             <div className="spec-grid">
               <div>
@@ -323,50 +380,95 @@ export function KycProfile() {
       {openForm && (
         <Modal
           title={kyc ? "Cập nhật hồ sơ xác minh KYC" : "Gửi hồ sơ xác minh KYC"}
-          onClose={() => {
-            if (!submitting) {
-              showOcrBanner("", "info");
-              setOpenForm(false);
-            }
-          }}
+          onClose={closeModal}
         >
-          <div className="modal-content">
-            <Notice>
-              Chọn ảnh CCCD mặt trước và ảnh GPLX để tự động điền thông tin, chọn đủ 3 ảnh rồi bấm{" "}
-              <b>Gửi thẩm định KYC</b>.
-            </Notice>
-            <form ref={formRef} onChange={handleFormChange} onSubmit={submit} className="form-grid">
-              <div
-                ref={ocrBannerRef}
-                style={{
-                  display: "none",
-                  gridColumn: "1 / -1",
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  fontSize: "14px",
-                }}
-              />
+          <Notice>
+            Tải lên đủ 3 ảnh chụp ngang, rõ nét, đúng mặt giấy tờ rồi tự nhập thông tin khớp với ảnh. Khi bấm{" "}
+            <b>Gửi thẩm định KYC</b>, hệ thống sẽ kiểm tra tính hợp lệ và sàng lọc ảnh trước khi gửi nhân viên duyệt.
+          </Notice>
 
-              <Field label="Họ và tên" name="name" defaultValue={person.name} readOnly />
-              <Field label="Số điện thoại" name="phone" defaultValue={person.phone} readOnly />
-              <Field name="ccid" label="Số CCCD (12 số)" required />
-              <Field name="license" label="Số GPLX" required />
-              <Select
-                name="class"
-                label="Hạng GPLX"
-                required
-                options={["B", "B1", "B2", "C", "C1", "D", "D1", "D2", "E"].map((x) => ({
-                  value: x,
-                  label: "Hạng " + x,
-                }))}
-              />
-              <Field name="expiry" label="Ngày hết hạn GPLX" type="date" required />
-              <Upload name="ccPhoto" label="Ảnh CCCD mặt trước (Tự động đọc số CCCD)" required />
-              <Upload name="backPhoto" label="Ảnh CCCD mặt sau" required />
-              <Upload name="gpPhoto" label="Ảnh GPLX (Tự động đọc số & hạn GPLX)" required />
-              <FormActions label={submitting ? "Đang gửi..." : "Gửi thẩm định KYC"} />
-            </form>
-          </div>
+          {feedback && (
+            <div
+              ref={feedbackRef}
+              role="alert"
+              style={{
+                marginTop: 12,
+                padding: "12px 14px",
+                borderRadius: 8,
+                fontSize: 14,
+                background: feedback.tone === "error" ? "#fef2f2" : "#fffbeb",
+                color: feedback.tone === "error" ? "#991b1b" : "#92400e",
+                border: `1px solid ${feedback.tone === "error" ? "#fecaca" : "#fde68a"}`,
+              }}
+            >
+              <b>{feedback.title}</b>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                {feedback.items.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <form
+            onSubmit={submit}
+            onChange={() => {
+              if (feedback && !busy) setFeedback(null);
+            }}
+            className="form-grid"
+          >
+            <Field label="Họ và tên" name="name" defaultValue={person.name} readOnly />
+            <Field label="Số điện thoại" name="phone" defaultValue={person.phone} readOnly />
+
+            <Upload name="ccPhoto" label="Ảnh CCCD mặt trước" required />
+            <Upload name="backPhoto" label="Ảnh CCCD mặt sau" required />
+            <Upload name="gpPhoto" label="Ảnh GPLX" required />
+
+            <Field
+              name="ccid"
+              label="Số CCCD (12 số)"
+              required
+              inputMode="numeric"
+              maxLength={12}
+              pattern="\d{12}"
+              title="Số CCCD phải gồm đúng 12 chữ số."
+              autoComplete="off"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/\D/g, "").slice(0, 12);
+              }}
+            />
+            <Field
+              name="license"
+              label="Số GPLX"
+              required
+              maxLength={20}
+              pattern="[A-Za-z0-9]{6,20}"
+              title="Số GPLX gồm 6 đến 20 ký tự chữ hoặc số."
+              autoComplete="off"
+              onInput={(e) => {
+                e.currentTarget.value = e.currentTarget.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 20);
+              }}
+            />
+            <Select
+              name="class"
+              label="Hạng GPLX"
+              required
+              placeholder="-- Chọn hạng GPLX --"
+              options={LICENSE_CLASSES.map((x) => ({
+                value: x,
+                label: "Hạng " + x,
+              }))}
+            />
+            <Field
+              name="expiry"
+              label="Ngày hết hạn GPLX"
+              type="date"
+              min={getTodayLocal()}
+              required
+            />
+
+            <FormActions label={submitLabel} disabled={busy} />
+          </form>
         </Modal>
       )}
     </div>

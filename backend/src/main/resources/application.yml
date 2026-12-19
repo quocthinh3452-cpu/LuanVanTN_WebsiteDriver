@@ -5,6 +5,11 @@ spring:
   application:
     name: tn-drive-backend
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 18MB
+
   aop:
     proxy-target-class: false
 
@@ -21,17 +26,33 @@ spring:
 
 app:
   cors-origin: ${CORS_ORIGIN:http://localhost:3000}
+  booking:
+    no-show-enabled: ${NO_SHOW_ENABLED:true}
+    no-show-grace-minutes: ${NO_SHOW_GRACE_MINUTES:120}
+    no-show-check-ms: 60000
 
 fpt:
   ai:
     api-key: ${FPT_AI_API_KEY:}
     idr-url: https://api.fpt.ai/vision/idr/vnm
     dlr-url: https://api.fpt.ai/vision/dlr/vnm
-    # Đổi thành true nếu muốn test giao diện nhiều lần mà không tốn lượt miễn phí FPT.AI
+    # Mặc định true: không tốn lượt miễn phí FPT.AI và không tự điền dữ liệu giả
+    # Khi cần demo quét thật: đặt biến môi trường FPT_AI_API_KEY và FPT_DEMO_MODE=false
     demo-mode: ${FPT_DEMO_MODE:true}
+
 gemini:
   api-key: ${GEMINI_API_KEY:}
   base-url: https://generativelanguage.googleapis.com/v1beta
+  kyc-model: ${GEMINI_KYC_MODEL:gemini-3.5-flash-lite}
+  kyc-check-enabled: ${GEMINI_KYC_CHECK_ENABLED:true}
+
+vnpay:
+  tmn-code: ${VNPAY_TMN_CODE:}
+  hash-secret: ${VNPAY_HASH_SECRET:}
+  pay-url: https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
+  return-url: ${VNPAY_RETURN_URL:http://localhost:8081/api/public/payments/vnpay/return}
+  frontend-return-url: ${VNPAY_FRONTEND_RETURN_URL:http://localhost:3000/customer/don-thue}
+
 management:
   endpoints:
     web:

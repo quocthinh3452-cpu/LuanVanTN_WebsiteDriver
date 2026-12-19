@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
-import { Plus, ChevronLeft, ChevronRight, ShieldAlert } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, ShieldAlert, BellRing } from "lucide-react";
 import type { Booking } from "@/lib/types";
 import { useStore } from "../shared/Store";
 import {
@@ -21,6 +21,50 @@ import { dt, money, nowValue, netRental } from "@/lib/rules";
 import { apiFetch, tnDriveApi } from "@/lib/api";
 
 const ORDERS_PER_PAGE = 5;
+// Khớp với app.booking.no-show-grace-minutes trong application.yml
+const NO_SHOW_GRACE_MINUTES = 120;
+
+type PaymentNotice = {
+  state: "success" | "failed" | "invalid_signature";
+  bookingId: string;
+  txnRef: string;
+  code: string;
+};
+
+function getVnpayFailureMessage(code: string): string {
+  switch (code) {
+    case "24":
+      return "Bạn đã hủy giao dịch thanh toán trên cổng VNPay.";
+    case "11":
+      return "Đã hết thời gian chờ thanh toán VNPay.";
+    case "13":
+      return "Nhập sai mật khẩu xác thực giao dịch (OTP).";
+    case "51":
+      return "Tài khoản không đủ số dư để thực hiện giao dịch.";
+    case "09":
+      return "Thẻ/tài khoản chưa đăng ký dịch vụ Internet Banking.";
+    case "10":
+      return "Xác thực thông tin thẻ/tài khoản không đúng quá số lần quy định.";
+    case "12":
+      return "Thẻ/tài khoản của bạn đang bị khóa.";
+    case "65":
+      return "Tài khoản đã vượt quá hạn mức giao dịch trong ngày.";
+    case "75":
+      return "Ngân hàng thanh toán đang bảo trì.";
+    default:
+      return code
+        ? `Giao dịch chưa hoàn tất (mã phản hồi VNPay: ${code}).`
+        : "Giao dịch thanh toán VNPay chưa hoàn tất.";
+  }
+}
+
+function formatRemaining(ms: number): string {
+  const totalMins = Math.max(0, Math.ceil(ms / 60000));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (h <= 0) return `${m} phút`;
+  return m > 0 ? `${h} giờ ${m} phút` : `${h} giờ`;
+}
 
 export function History() {
   const { db, session, authHeader, toast, mutate } = useStore(),
@@ -30,6 +74,53 @@ export function History() {
   const [cancelling, setCancelling] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "cancelled">("all");
   const [page, setPage] = useState(1);
+  const [paymentNotice, setPaymentNotice] = useState<PaymentNotice | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Đọc kết quả chuyển hướng từ VNPay Sandbox về /customer/don-thue?payment=...
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const rawPayment = params.get("payment");
+    if (!rawPayment) return;
+
+    const state: PaymentNotice["state"] =
+      rawPayment === "success"
+        ? "success"
+        : rawPayment === "invalid_signature"
+          ? "invalid_signature"
+          : "failed";
+    const bookingId = params.get("bookingId") || "";
+    const txnRef = params.get("txnRef") || "";
+    const code = params.get("code") || "";
+
+    setPaymentNotice({ state, bookingId, txnRef, code });
+
+    if (state === "success") {
+      toast(
+        bookingId
+          ? `Thanh toán đặt cọc VNPay thành công cho đơn #${bookingId}.`
+          : "Thanh toán đặt cọc VNPay thành công.",
+      );
+    } else if (state === "invalid_signature") {
+      toast("Chữ ký phản hồi VNPay không hợp lệ. Giao dịch không được ghi nhận.", "bad");
+    } else {
+      toast(
+        bookingId
+          ? `Thanh toán đặt cọc VNPay chưa hoàn tất cho đơn #${bookingId}.`
+          : "Thanh toán đặt cọc VNPay chưa hoàn tất.",
+        "bad",
+      );
+    }
+
+    window.history.replaceState({}, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!authHeader || !session?.personId) return;
@@ -164,6 +255,15 @@ export function History() {
     [db.bookings, session?.personId],
   );
 
+  const pickupReminders = useMemo(() => {
+    const HOUR_MS = 60 * 60 * 1000;
+    return mine
+      .filter((b) => ["deposited", "kyc-approved"].includes(b.status))
+      .map((b) => ({ b, diffMs: new Date(b.start).getTime() - nowMs }))
+      .filter(({ diffMs }) => !Number.isNaN(diffMs) && diffMs <= 24 * HOUR_MS)
+      .sort((a, b) => a.diffMs - b.diffMs);
+  }, [mine, nowMs]);
+
   const kyc = session?.personId ? db.kycs.find((k) => k.personId === session.personId) : undefined;
   const needsKycSubmit = !kyc || (kyc.status !== "approved" && kyc.status !== "pending");
   const hasDepositedAwaitingKyc = needsKycSubmit && mine.some((b) => b.status === "deposited");
@@ -227,6 +327,8 @@ export function History() {
     }
   }
 
+  const graceMs = NO_SHOW_GRACE_MINUTES * 60 * 1000;
+
   return (
     <div className="container public-page">
       {detail && <TripDetails key={detail.id} b={detail} close={() => setDetailId("")} />}
@@ -251,6 +353,125 @@ export function History() {
           )
         }
       />
+
+      {paymentNotice && (
+        <div
+          role={paymentNotice.state === "success" ? "status" : "alert"}
+          style={{
+            marginBottom: 16,
+            padding: "14px 16px",
+            borderRadius: 10,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+            fontSize: 14,
+            background:
+              paymentNotice.state === "success"
+                ? "#f0fdf4"
+                : paymentNotice.state === "invalid_signature"
+                  ? "#fef2f2"
+                  : "#fffbeb",
+            color:
+              paymentNotice.state === "success"
+                ? "#166534"
+                : paymentNotice.state === "invalid_signature"
+                  ? "#991b1b"
+                  : "#92400e",
+            border: `1px solid ${
+              paymentNotice.state === "success"
+                ? "#bbf7d0"
+                : paymentNotice.state === "invalid_signature"
+                  ? "#fecaca"
+                  : "#fde68a"
+            }`,
+          }}
+        >
+          <div>
+            <b>
+              {paymentNotice.state === "success"
+                ? `Thanh toán đặt cọc VNPay thành công${paymentNotice.bookingId ? ` · Đơn #${paymentNotice.bookingId}` : ""}`
+                : paymentNotice.state === "invalid_signature"
+                  ? "Cảnh báo bảo mật: Chữ ký phản hồi VNPay không hợp lệ"
+                  : `Thanh toán đặt cọc VNPay chưa hoàn tất${paymentNotice.bookingId ? ` · Đơn #${paymentNotice.bookingId}` : ""}`}
+            </b>
+            <div style={{ marginTop: 4 }}>
+              {paymentNotice.state === "success" ? (
+                <>
+                  Hệ thống đã xác thực chữ ký và cập nhật trạng thái đơn thuê.
+                  {paymentNotice.txnRef ? ` Mã giao dịch: ${paymentNotice.txnRef}.` : ""}
+                </>
+              ) : paymentNotice.state === "invalid_signature" ? (
+                "Dữ liệu phản hồi không khớp chữ ký HMAC-SHA512 nên hệ thống không cập nhật trạng thái đơn thuê."
+              ) : (
+                <>
+                  {getVnpayFailureMessage(paymentNotice.code)} Đơn vẫn giữ chỗ trong thời hạn còn lại để bạn
+                  thử thanh toán lại.
+                </>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {paymentNotice.state === "failed" && paymentNotice.bookingId && (
+              <Link
+                className="btn"
+                href={`/customer/thanh-toan-coc?don=${encodeURIComponent(paymentNotice.bookingId)}`}
+              >
+                Thanh toán lại
+              </Link>
+            )}
+            <Button secondary onClick={() => setPaymentNotice(null)}>
+              Đóng
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {session && pickupReminders.length > 0 && (
+        <Notice type="warning">
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {pickupReminders.map(({ b, diffMs }) => {
+              const carName = db.vehicles.find((v) => v.id === b.vehicleId)?.name || "xe đã đặt";
+              if (diffMs <= -graceMs) {
+                return (
+                  <div key={b.id}>
+                    <BellRing size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+                    <b>
+                      Đơn #{b.id} ({carName}) đã quá thời hạn ân hạn nhận xe ({dt(b.start)}).
+                    </b>{" "}
+                    Hệ thống đang xử lý tự động hủy đơn (No-show), giữ 100% tiền cọc và giải phóng xe.
+                  </div>
+                );
+              }
+              if (diffMs <= 0) {
+                const leftBeforeCancel = graceMs + diffMs;
+                return (
+                  <div key={b.id}>
+                    <BellRing size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+                    <b>
+                      Đơn #{b.id} ({carName}) đã quá giờ hẹn nhận xe ({dt(b.start)})!
+                    </b>{" "}
+                    Vui lòng liên hệ / đến chi nhánh ngay — còn khoảng{" "}
+                    <b>{formatRemaining(leftBeforeCancel)}</b> trước khi hệ thống tự động hủy (No-show) và
+                    giữ 100% tiền cọc.
+                  </div>
+                );
+              }
+              return (
+                <div key={b.id}>
+                  <BellRing size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+                  <b>Sắp đến giờ nhận xe:</b> Đơn <b>#{b.id}</b> ({carName}) hẹn nhận lúc{" "}
+                  <b>{dt(b.start)}</b> (còn khoảng <b>{formatRemaining(diffMs)}</b>). Vui lòng đến chi nhánh
+                  đúng giờ
+                  {b.status === "deposited" ? " và đảm bảo đã hoàn tất/được duyệt hồ sơ KYC." : "."}
+                </div>
+              );
+            })}
+          </div>
+        </Notice>
+      )}
 
       {session && hasDepositedAwaitingKyc && (
         <Notice type="warning">
@@ -316,7 +537,9 @@ export function History() {
 
             <Notice type="warning">
               Khách chỉ được hủy đơn khi đã đặt cọc nhưng chưa nhận xe. Khi xác nhận hủy, hệ thống ghi nhận{" "}
-              <b>mất 100% tiền cọc</b> theo hợp đồng.
+              <b>mất 100% tiền cọc</b> theo hợp đồng. Trường hợp quá giờ nhận xe trên{" "}
+              <b>{NO_SHOW_GRACE_MINUTES / 60} tiếng</b> mà không đến nhận (No-show), hệ thống sẽ tự động hủy
+              đơn, giữ cọc và giải phóng xe cho khách khác đặt.
             </Notice>
 
             <DataTable

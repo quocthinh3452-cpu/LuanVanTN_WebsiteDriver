@@ -98,7 +98,14 @@ public class CustomerController {
             String fineReviewStatus,
             String fineReviewNote,
             Object fineReviewStartedAt,
-            Object fineReviewResolvedAt,String contractBody,String invoiceNo,Object invoiceTotal,Object paidDeposit,Object paidBalance,Object paidExtra,Object paidRefund
+            Object fineReviewResolvedAt,
+            String contractBody,
+            String invoiceNo,
+            Object invoiceTotal,
+            Object paidDeposit,
+            Object paidBalance,
+            Object paidExtra,
+            Object paidRefund
     ) {}
 
     @GetMapping("/customer/bookings")
@@ -123,7 +130,7 @@ public class CustomerController {
             JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang
             JOIN xe x ON x.ma_xe = d.ma_xe
             LEFT JOIN ho_so_kyc k ON k.ma_tai_khoan = d.ma_khach_hang
-            LEFT JOIN tn_drive_archive.contracts ct ON ct.booking_id=d.ma_don
+            LEFT JOIN hop_dong ct ON ct.booking_id=d.ma_don
             LEFT JOIN hoa_don h ON h.ma_don=d.ma_don AND h.trang_thai='da_duyet'
             LEFT JOIN (SELECT ma_don,SUM(IF(loai_giao_dich='tien_coc',so_tien,0)) dep,
                SUM(IF(loai_giao_dich='tien_con_lai',so_tien,0)) bal,
@@ -158,17 +165,23 @@ public class CustomerController {
                 rs.getString("trang_thai_ra_soat_phat_nguoi"),
                 rs.getString("ghi_chu_hau_kiem"),
                 rs.getObject("ngay_bat_dau_ra_soat"),
-                rs.getObject("ngay_ket_thuc_ra_soat"),rs.getString("body"),rs.getString("so_hoa_don"),rs.getObject("tong_thanh_toan"),
-                rs.getObject("dep"),rs.getObject("bal"),rs.getObject("extra"),rs.getObject("refund")
+                rs.getObject("ngay_ket_thuc_ra_soat"),
+                rs.getString("body"),
+                rs.getString("so_hoa_don"),
+                rs.getObject("tong_thanh_toan"),
+                rs.getObject("dep"),
+                rs.getObject("bal"),
+                rs.getObject("extra"),
+                rs.getObject("refund")
         ), auth.getName());
     }
 
-    public record HoldRequest(@Positive long vehicleId, @NotNull LocalDateTime from, @NotNull LocalDateTime to, String voucherCode,boolean driver,List<String> extras) {}
+    public record HoldRequest(@Positive long vehicleId, @NotNull LocalDateTime from, @NotNull LocalDateTime to, String voucherCode, boolean driver, List<String> extras) {}
 
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/customer/bookings/holds")
     public HoldResponse hold(Authentication auth, @Valid @RequestBody HoldRequest r) {
-        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), new RentalPeriod(r.from(), r.to()), r.voucherCode(),r.driver(),r.extras()));
+        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), new RentalPeriod(r.from(), r.to()), r.voucherCode(), r.driver(), r.extras()));
     }
 
     public record QuickBookingRequest(@NotBlank String name,
@@ -218,8 +231,8 @@ public class CustomerController {
             return Map.of("exists", false);
         }
         var r = rows.get(0);
+        if ("chua_gui".equals(r.get("trang_thai"))) return Map.of("exists", false);
         var res = new LinkedHashMap<String, Object>();
-        if("chua_gui".equals(r.get("trang_thai")))return Map.of("exists",false);
         res.put("exists", true);
         res.put("soCccd", r.get("so_cccd") != null ? r.get("so_cccd").toString() : "");
         res.put("soGplx", r.get("so_gplx") != null ? r.get("so_gplx").toString() : "");
@@ -245,33 +258,126 @@ public class CustomerController {
             throw new IllegalArgumentException("Ảnh tối đa 5MB");
         }
         String contentType = file.getContentType();
-        if (contentType == null || !Set.of("image/jpeg", "image/jpg", "image/png", "image/webp").contains(contentType)) {
-            throw new IllegalArgumentException("Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP");
+        String normalizedContentType = contentType == null ? "" : contentType.trim().toLowerCase();
+        if (!Set.of("image/jpeg", "image/jpg", "image/png").contains(normalizedContentType)) {
+            throw new IllegalArgumentException("Chỉ hỗ trợ ảnh JPG hoặc PNG");
         }
         return ocrService.extract(file.getBytes(), file.getOriginalFilename(), type);
     }
 
-    public record KycRequest(@Pattern(regexp = "^[0-9]{12}$") String soCccd,
-                             @NotBlank String soGplx,
-                             @NotNull LocalDate ngayHetHanGplx,
-                             @NotBlank String anhCccdTruocUrl,
-                             @NotBlank String anhCccdSauUrl,
-                             @NotBlank String anhGplxUrl, String hangGplx) {}
+    public record KycRequest(
+            @NotBlank(message = "Vui lòng nhập số CCCD.")
+            @Pattern(regexp = "^[0-9]{12}$", message = "Số CCCD phải gồm đúng 12 chữ số.")
+            String soCccd,
+
+            @NotBlank(message = "Vui lòng nhập số GPLX.")
+            @Pattern(regexp = "^[A-Za-z0-9]{6,20}$", message = "Số GPLX gồm 6 đến 20 ký tự chữ hoặc số.")
+            String soGplx,
+
+            @NotNull(message = "Vui lòng chọn ngày hết hạn GPLX.")
+            LocalDate ngayHetHanGplx,
+
+            @NotBlank(message = "Thiếu ảnh CCCD mặt trước.")
+            String anhCccdTruocUrl,
+
+            @NotBlank(message = "Thiếu ảnh CCCD mặt sau.")
+            String anhCccdSauUrl,
+
+            @NotBlank(message = "Thiếu ảnh GPLX.")
+            String anhGplxUrl,
+
+            @NotBlank(message = "Vui lòng chọn hạng GPLX.")
+            @Pattern(
+                    regexp = "^(B|B1|B2|C|C1|D|D1|D2|E)$",
+                    message = "Hạng GPLX không hợp lệ."
+            )
+            String hangGplx
+    ) {}
 
     @PostMapping("/customer/kyc")
     @Transactional
     public StatusResponse submitKyc(Authentication auth, @Valid @RequestBody KycRequest r) {
-        Long userId=jdbc.queryForObject("SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai=? AND vai_tro='khach_hang' AND trang_thai='hoat_dong'",Long.class,auth.getName());
-        RentalDocuments.submit(jdbc,userId,r.soCccd(),r.soGplx(),r.hangGplx(),r.ngayHetHanGplx(),r.anhCccdTruocUrl(),r.anhCccdSauUrl(),r.anhGplxUrl());
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (r.ngayHetHanGplx().isBefore(today)) {
+            throw new IllegalArgumentException("Ngày hết hạn GPLX phải từ hôm nay trở đi.");
+        }
+
+        String cleanCccd = r.soCccd().trim();
+        int provinceCode = Integer.parseInt(cleanCccd.substring(0, 3));
+        int genderCentury = cleanCccd.charAt(3) - '0';
+        int birthYear = (genderCentury <= 1 ? 1900 : 2000) + Integer.parseInt(cleanCccd.substring(4, 6));
+        int currentYear = today.getYear();
+        if (provinceCode < 1 || provinceCode > 96 || genderCentury > 3 || birthYear < 1920 || birthYear > currentYear) {
+            throw new IllegalArgumentException("Số CCCD không đúng cấu trúc hợp lệ.");
+        }
+        if (currentYear - birthYear < 18) {
+            throw new IllegalArgumentException("Người thuê xe tự lái phải từ đủ 18 tuổi trở lên.");
+        }
+
+        String cleanGplx = r.soGplx().trim().toUpperCase();
+        String normalizedGplx = cleanGplx.replaceAll("[\\s-]+", "");
+
+        List<String> urls = List.of(
+                r.anhCccdTruocUrl().trim(),
+                r.anhCccdSauUrl().trim(),
+                r.anhGplxUrl().trim()
+        );
+        if (urls.stream().anyMatch(u -> !u.startsWith("https://") || u.length() > 500)) {
+            throw new IllegalArgumentException("Đường dẫn ảnh giấy tờ không hợp lệ.");
+        }
+        if (urls.get(0).equals(urls.get(1)) || urls.get(0).equals(urls.get(2)) || urls.get(1).equals(urls.get(2))) {
+            throw new IllegalArgumentException("3 ảnh giấy tờ không được trùng nhau.");
+        }
+
+        Long userId = jdbc.queryForObject(
+                "SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai=? AND vai_tro='khach_hang' AND trang_thai='hoat_dong'",
+                Long.class,
+                auth.getName()
+        );
+        if (userId == null) {
+            throw new IllegalArgumentException("Không tìm thấy tài khoản khách hàng hợp lệ.");
+        }
+
+        Integer dupCccd = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM ho_so_kyc
+                WHERE so_cccd = ?
+                  AND ma_tai_khoan <> ?
+                  AND trang_thai IN ('cho_duyet', 'da_duyet')
+                """, Integer.class, cleanCccd, userId);
+        if (dupCccd != null && dupCccd > 0) {
+            throw new IllegalArgumentException("Số CCCD này đã được đăng ký cho một tài khoản khác.");
+        }
+
+        Integer dupGplx = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM ho_so_kyc
+                WHERE REPLACE(REPLACE(UPPER(COALESCE(so_gplx, '')), ' ', ''), '-', '') = ?
+                  AND ma_tai_khoan <> ?
+                  AND trang_thai IN ('cho_duyet', 'da_duyet')
+                """, Integer.class, normalizedGplx, userId);
+        if (dupGplx != null && dupGplx > 0) {
+            throw new IllegalArgumentException("Số GPLX này đã được đăng ký cho một tài khoản khác.");
+        }
+
+        RentalDocuments.submit(
+                jdbc,
+                userId,
+                cleanCccd,
+                cleanGplx,
+                r.hangGplx().trim().toUpperCase(),
+                r.ngayHetHanGplx(),
+                urls.get(0),
+                urls.get(1),
+                urls.get(2)
+        );
         return new StatusResponse("cho_duyet");
     }
 
     @GetMapping("/customer/bookings/{bookingId}/contract")
-    public java.util.Map<String,String> preview(Authentication auth,@PathVariable long bookingId){
-        return java.util.Map.of("body",RentalDocuments.preview(jdbc,bookingId,auth.getName()));
+    public java.util.Map<String, String> preview(Authentication auth, @PathVariable long bookingId) {
+        return java.util.Map.of("body", RentalDocuments.preview(jdbc, bookingId, auth.getName()));
     }
 
-    public record DepositRequest(boolean agreed,@NotBlank String contract,@NotBlank @Pattern(regexp = "^(momo|vnpay|chuyen_khoan)$") String method, @NotBlank String txCode) {}
+    public record DepositRequest(boolean agreed, @NotBlank String contract, @NotBlank @Pattern(regexp = "^(momo|vnpay|chuyen_khoan)$") String method, @NotBlank String txCode) {}
 
     @PostMapping("/customer/bookings/{bookingId}/deposit")
     @Transactional
@@ -295,22 +401,22 @@ public class CustomerController {
             jdbc.update("UPDATE don_thue SET trang_thai = 'da_huy' WHERE ma_don = ?", bookingId);
             throw new IllegalArgumentException("Da het thoi gian giu cho");
         }
-        if(!r.agreed()||!RentalDocuments.preview(jdbc,bookingId,auth.getName()).equals(r.contract()))
+        if (!r.agreed() || !RentalDocuments.preview(jdbc, bookingId, auth.getName()).equals(r.contract()))
             throw new IllegalArgumentException("Vui lòng xem và đồng ý bản hợp đồng hiện tại");
-        RentalDocuments.save(jdbc,bookingId,r.contract(),"customer");
+        RentalDocuments.save(jdbc, bookingId, r.contract(), "customer");
         jdbc.update("""
             INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
             VALUES (?, 'tien_coc', ?, ?, ?, 'thanh_cong')
             """, bookingId, r.method(), row.get("tien_coc"), r.txCode());
         if (row.get("ma_voucher") != null)
             jdbc.update("UPDATE voucher SET so_luot_da_dung=so_luot_da_dung+1 WHERE ma_voucher=?", row.get("ma_voucher"));
-        boolean valid=jdbc.queryForObject("""
+        boolean valid = jdbc.queryForObject("""
             SELECT COUNT(*) FROM ho_so_kyc k JOIN don_thue d ON d.ma_khach_hang=k.ma_tai_khoan
             WHERE d.ma_don=? AND k.trang_thai='da_duyet' AND k.ngay_het_han_gplx>=DATE(d.ngay_tra)
-            """,Integer.class,bookingId)>0;
-        String status=valid?"da_xac_nhan":"da_coc";
-        jdbc.update("UPDATE don_thue SET trang_thai=? WHERE ma_don=?",status,bookingId);
-        return new BookingStatusResponse(bookingId,status);
+            """, Integer.class, bookingId) > 0;
+        String status = valid ? "da_xac_nhan" : "da_coc";
+        jdbc.update("UPDATE don_thue SET trang_thai=? WHERE ma_don=?", status, bookingId);
+        return new BookingStatusResponse(bookingId, status);
     }
 
     @PostMapping("/customer/bookings/{bookingId}/cancel")
@@ -332,7 +438,8 @@ public class CustomerController {
     @Transactional
     public ReviewResponse reviewTrip(Authentication auth, @PathVariable long bookingId,
                                      @Valid @RequestBody ReviewRequest r) {
-        if(r.comment()==null||r.comment().isBlank()||r.comment().length()>1000)throw new IllegalArgumentException("Đánh giá từ 1 đến 1.000 ký tự");
+        if (r.comment() == null || r.comment().isBlank() || r.comment().length() > 1000)
+            throw new IllegalArgumentException("Đánh giá từ 1 đến 1.000 ký tự");
         Integer valid = jdbc.queryForObject("""
             SELECT COUNT(*) FROM don_thue d
             JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang

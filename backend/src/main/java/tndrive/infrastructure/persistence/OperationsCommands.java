@@ -26,21 +26,6 @@ final class OperationsCommands extends SqlSupport {
         switch(command){
             case "branch-save" -> saveBranch(a,p);
             case "employee-create" -> createEmployee(a,p);
-            case "employee-archive" -> {
-                a.requireAdmin();
-                long i=id(p,"id");
-                var user=row("SELECT vai_tro,trang_thai FROM tai_khoan WHERE ma_tai_khoan=? FOR UPDATE",i);
-                check(Set.of("nhan_vien","quan_ly").contains(s(user,"vai_tro")) && "tam_khoa".equals(s(user,"trang_thai")),"Cần tạm khóa nhân sự trước");
-                check(count("SELECT COUNT(*) FROM tn_drive_archive.locked_account WHERE account_id=?",i)==0,"Đã lưu trữ");
-                update("""
-                    INSERT INTO tn_drive_archive.locked_account(account_id,full_name,phone,account_role,branch_name,license_class,created_at,temporary_reason,reason,locked_by)
-                    SELECT t.ma_tai_khoan,t.ho_ten,t.so_dien_thoai,t.vai_tro,c.ten_chi_nhanh,t.hang_gplx,t.ngay_tao,t.ly_do_khoa,?,?
-                    FROM tai_khoan t LEFT JOIN nhan_su_chi_nhanh n ON n.ma_tai_khoan=t.ma_tai_khoan AND n.dang_lam_viec=1
-                    LEFT JOIN chi_nhanh c USING(ma_chi_nhanh) WHERE t.ma_tai_khoan=? LIMIT 1
-                    """,req(p,"reason",255),a.id(),i);
-                update("UPDATE tai_khoan SET mat_khau_tam_ma_hoa=NULL,can_doi_mat_khau=0 WHERE ma_tai_khoan=?",i);
-                update("UPDATE nhan_su_chi_nhanh SET dang_lam_viec=0 WHERE ma_tai_khoan=?",i);
-            }
             case "voucher-delete" -> {
                 long i=id(p,"id");
                 var v=row("SELECT ma_chi_nhanh,so_luot_da_dung FROM voucher WHERE ma_voucher=? FOR UPDATE",i);
@@ -56,7 +41,7 @@ final class OperationsCommands extends SqlSupport {
                 check("quan_ly".equals(a.role()),"Chỉ quản lý được phát hành mẫu");
                 String terms=req(p,"terms",12000).replace("\r","");
                 check(terms.length()>=30 && terms.chars().noneMatch(c->c<32 && c!=10 && c!=9),"Nội dung điều khoản chưa hợp lệ");
-                update("INSERT INTO tn_drive_archive.contract_template(branch_id,created_by,terms) VALUES(?,?,?)",a.branch(),a.id(),terms);
+                update("INSERT INTO mau_hop_dong(branch_id,created_by,terms) VALUES(?,?,?)",a.branch(),a.id(),terms);
             }
             case "driver-add" -> {
                 check("quan_ly".equals(a.role()),"Chỉ quản lý được thêm tài xế");
@@ -67,7 +52,7 @@ final class OperationsCommands extends SqlSupport {
                 check(s(employee,"hang_gplx").isEmpty(),"Nhân viên đã có hạng GPLX. Liên hệ admin để điều chỉnh.");
                 String grade=req(p,"grade",3).toUpperCase(Locale.ROOT);
                 check(b(p,"verified")&&Set.of("B","B1","B2","C","C1","D","D1","D2","E").contains(grade),
-                    "Vui lòng đối chiếu giấy phép lái xe trước khi thêm");
+                        "Vui lòng đối chiếu giấy phép lái xe trước khi thêm");
                 update("UPDATE tai_khoan SET hang_gplx=? WHERE ma_tai_khoan=?",grade,person);
             }
             case "assignment-save" -> assign(a,p);
@@ -108,20 +93,38 @@ final class OperationsCommands extends SqlSupport {
     }
 
     private void updateEmployee(Operator a,Map< String, Object > p){
-        a.requireAdmin();long i=id(p,"id");var old=row("SELECT vai_tro FROM tai_khoan WHERE ma_tai_khoan=? FOR UPDATE",i);
+        a.requireAdmin();
+        long i=id(p,"id");
+        var old=row("SELECT vai_tro,trang_thai FROM tai_khoan WHERE ma_tai_khoan=? FOR UPDATE",i);
         check(Set.of("nhan_vien","quan_ly").contains(s(old,"vai_tro")),"Không thể sửa tài khoản này");
-        check(count("SELECT COUNT(*) FROM tn_drive_archive.locked_account WHERE account_id=?",i)==0,"Tài khoản đã khóa vĩnh viễn");boolean active=b(p,"active");String role=s(p,"role");check(Set.of("staff","manager").contains(role),"Vai trò không hợp lệ");
-        String nextRole=role.equals("staff")?"nhan_vien":"quan_ly";long br=id(p,"branchId");branch(a,br);
+        boolean active=b(p,"active");
+        boolean alreadyLocked="tam_khoa".equals(s(old,"trang_thai"));
+        String role=s(p,"role");
+        check(Set.of("staff","manager").contains(role),"Vai trò không hợp lệ");
+        String nextRole=role.equals("staff")?"nhan_vien":"quan_ly";
+        long br=id(p,"branchId");
+        branch(a,br);
         boolean moved=count("SELECT COUNT(*) FROM nhan_su_chi_nhanh WHERE ma_tai_khoan=? AND ma_chi_nhanh=? AND dang_lam_viec=1",i,br)==0;
-        if(!active||moved||!nextRole.equals(s(old,"vai_tro")))check(count("SELECT COUNT(*) FROM don_thue WHERE trang_thai IN ('da_xac_nhan','dang_thue') AND (ma_nhan_vien_giao_nhan=? OR ma_tai_xe=?)",i,i)==0,"Nhân sự còn nhiệm vụ đang hoạt động");
-        if(moved){check(count("SELECT COUNT(*) FROM lich_lam_viec WHERE ma_tai_khoan=? AND ket_thuc>NOW()",i)==0,"Cần xử lý ca trực tương lai trước khi điều chuyển");update("UPDATE nhan_su_chi_nhanh SET dang_lam_viec=0 WHERE ma_tai_khoan=?",i);update("INSERT INTO nhan_su_chi_nhanh(ma_tai_khoan,ma_chi_nhanh,ngay_bat_dau,dang_lam_viec) VALUES(?,?,CURDATE(),1) ON DUPLICATE KEY UPDATE dang_lam_viec=1",i,br);}
-        String reason = s(p, "lockReason"); if(!active) check(!reason.isBlank(),"Thiếu lý do khóa");
+        if(!active||moved||!nextRole.equals(s(old,"vai_tro")))
+            check(count("SELECT COUNT(*) FROM don_thue WHERE trang_thai IN ('da_xac_nhan','dang_thue') AND (ma_nhan_vien_giao_nhan=? OR ma_tai_xe=?)",i,i)==0,"Nhân sự còn nhiệm vụ đang hoạt động");
+        if(moved){
+            check(count("SELECT COUNT(*) FROM lich_lam_viec WHERE ma_tai_khoan=? AND ket_thuc>NOW()",i)==0,"Cần xử lý ca trực tương lai trước khi điều chuyển");
+            update("UPDATE nhan_su_chi_nhanh SET dang_lam_viec=0 WHERE ma_tai_khoan=?",i);
+            update("INSERT INTO nhan_su_chi_nhanh(ma_tai_khoan,ma_chi_nhanh,ngay_bat_dau,dang_lam_viec) VALUES(?,?,CURDATE(),1) ON DUPLICATE KEY UPDATE dang_lam_viec=1",i,br);
+        }
+        String reason = s(p, "lockReason");
+        if(!active) check(!reason.isBlank(),"Thiếu lý do khóa");
         check(reason.length() <= 255, "Lý do khóa quá dài");
         if (!active) {
-            update("UPDATE tai_khoan SET trang_thai='tam_khoa',vai_tro=?,hang_gplx=?,ho_ten=?,ly_do_khoa=COALESCE(NULLIF(?,''),ly_do_khoa) WHERE ma_tai_khoan=?",
-                    nextRole, s(p, "licenseClass"), req(p, "name", 100), reason, i);
+            if (alreadyLocked) {
+                update("UPDATE tai_khoan SET trang_thai='tam_khoa',vai_tro=?,hang_gplx=?,ho_ten=?,ly_do_khoa=COALESCE(NULLIF(?,''),ly_do_khoa),ma_nguoi_khoa=COALESCE(ma_nguoi_khoa,?),ngay_khoa=COALESCE(ngay_khoa,NOW()) WHERE ma_tai_khoan=?",
+                        nextRole, s(p, "licenseClass"), req(p, "name", 100), reason, a.id(), i);
+            } else {
+                update("UPDATE tai_khoan SET trang_thai='tam_khoa',vai_tro=?,hang_gplx=?,ho_ten=?,ly_do_khoa=?,ma_nguoi_khoa=?,ngay_khoa=NOW() WHERE ma_tai_khoan=?",
+                        nextRole, s(p, "licenseClass"), req(p, "name", 100), reason, a.id(), i);
+            }
         } else {
-            update("UPDATE tai_khoan SET trang_thai='hoat_dong',vai_tro=?,hang_gplx=?,ho_ten=?,ly_do_khoa=NULL WHERE ma_tai_khoan=?",
+            update("UPDATE tai_khoan SET trang_thai='hoat_dong',vai_tro=?,hang_gplx=?,ho_ten=?,ly_do_khoa=NULL,ma_nguoi_khoa=NULL,ngay_khoa=NULL WHERE ma_tai_khoan=?",
                     nextRole, s(p, "licenseClass"), req(p, "name", 100), i);
         }
     }
@@ -181,7 +184,7 @@ final class OperationsCommands extends SqlSupport {
             int seats=count("SELECT so_cho FROM xe WHERE ma_xe=?",booking.get("ma_xe"));
             String license=s(person,"hang_gplx").toUpperCase();
             check((seats<=9&&Set.of("B","B1","B2","C","C1").contains(license))||
-                Set.of("D","D1","D2","E").contains(license),"Chưa xác minh GPLX phù hợp");
+                    Set.of("D","D1","D2","E").contains(license),"Chưa xác minh GPLX phù hợp");
         }
         update("UPDATE don_thue SET ma_nhan_vien_giao_nhan=?,ma_tai_xe=? WHERE ma_don=?",employee,driver,id);
     }
@@ -199,7 +202,7 @@ final class OperationsCommands extends SqlSupport {
 
     private void voucher(Operator a,Map< String, Object > p){boolean create=b(p,"create");Long br=optionalId(p,"branchId");if(br==null)a.requireAdmin();else branch(a,br);if(!create){long i=id(p,"id");var old=row("SELECT ma_chi_nhanh FROM voucher WHERE ma_voucher=? FOR UPDATE",i);if(old.get("ma_chi_nhanh")==null)a.requireAdmin();else a.checkBranch(n(old,"ma_chi_nhanh"));update("UPDATE voucher SET dang_ap_dung=? WHERE ma_voucher=?",b(p,"active"),i);return;}String code=req(p,"code",30).toUpperCase(),type=s(p,"type");check(code.matches("[A-Z0-9_-]{4,24}")&&Set.of("percent","fixed").contains(type),"Mã hoặc kiểu voucher không hợp lệ");long value=range(p,"value",1,type.equals("percent")?100:4294967295L);var from=date(p,"start");var to=date(p,"end");interval(from,to);check(to.isAfter(LocalDateTime.now(VN_ZONE)),"Voucher hết hạn");update("INSERT INTO voucher(ma_code,ma_chi_nhanh,kieu_giam,gia_tri,don_toi_thieu,so_luot_toi_da,ngay_bat_dau,ngay_ket_thuc,dang_ap_dung) VALUES(?,?,?,?,?,?,?,?,?)",code,br,type.equals("percent")?"phan_tram":"so_tien",value,range(p,"minSpend",0,999999999999L),range(p,"quota",1,4294967295L),from,to,b(p,"active"));}
     private void fee(Operator a,Map< String, Object > p){long br=id(p,"branchId");branch(a,br);if(!b(p,"create")){long i=id(p,"id");var r=row("SELECT ma_chi_nhanh FROM quy_dinh_phi WHERE ma_quy_dinh=?",i);a.checkBranch(n(r,"ma_chi_nhanh"));update("UPDATE quy_dinh_phi SET dang_ap_dung=? WHERE ma_quy_dinh=?",b(p,"active"),i);return;}String kind=s(p,"kind"),name=req(p,"name",100);check(Set.of("late","km","damage").contains(kind),"Nhóm phí sai");check(count("SELECT COUNT(*) FROM quy_dinh_phi WHERE ma_chi_nhanh=? AND dang_ap_dung=1 AND nhom_phi=? AND (ten_phi=? OR nhom_phi<>'damage')",br,kind,name)==0,"Quy tắc phí trùng");update("INSERT INTO quy_dinh_phi(ma_chi_nhanh,ten_phi,kieu_tinh,so_tien_co_dinh,dang_ap_dung,nhom_phi) VALUES(?,?,'co_dinh',?,1,?)",br,name,range(p,"amount",1,999999999999L),kind);}
-    private void blacklist(Operator a,String cmd,Map< String, Object > p){long user=id(p,"personId");var r=row("SELECT * FROM tai_khoan WHERE ma_tai_khoan=? FOR UPDATE",user);check("khach_hang".equals(s(r,"vai_tro")),"Không phải khách hàng");boolean global="admin".equals(s(p,"source"));if(global)a.requireAdmin();long br=global&&cmd.equals("blacklist-remove")?0:id(p,"branchId");if(global&&cmd.equals("blacklist-add"))branch(a,br);if(!global){a.checkBranch(br);check(count("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND ma_chi_nhanh=?",user,br)>0,"Khách chưa có giao dịch tại chi nhánh");}String reason=req(p,"reason",255);if(cmd.equals("blacklist-add")){check(count("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND trang_thai='dang_thue'",user)==0,"Khách còn chuyến chưa thu hồi");String evidence=url(p,"evidence",true);var item=map("id",UUID.randomUUID().toString(),"personId",key("u",user),"branchId",key("b",br),"source",global?"admin":"manager","reason",reason,"evidence",evidence,"createdAt",LocalDateTime.now(VN_ZONE).toString());if(global){check(!"danh_sach_den".equals(s(r,"trang_thai")),"Khách đã bị khóa toàn hệ thống");update("UPDATE tai_khoan SET trang_thai='danh_sach_den',ly_do_khoa=?,blacklist_toan_he_thong=? WHERE ma_tai_khoan=?",reason,encode(List.of(item)),user);}else{var list=objects(r.get("blacklist_chi_nhanh"));check(list.stream().noneMatch(x->key("b",br).equals(s(x,"branchId"))),"Đã blacklist tại chi nhánh");list.add(item);update("UPDATE tai_khoan SET blacklist_chi_nhanh=? WHERE ma_tai_khoan=?",encode(list),user);}}else if(global){update("UPDATE tai_khoan SET trang_thai='hoat_dong',ly_do_khoa=NULL,blacklist_toan_he_thong=NULL WHERE ma_tai_khoan=? AND trang_thai='danh_sach_den'",user);}else{var list=objects(r.get("blacklist_chi_nhanh"));list.removeIf(x->key("b",br).equals(s(x,"branchId")));update("UPDATE tai_khoan SET blacklist_chi_nhanh=? WHERE ma_tai_khoan=?",encode(list),user);}}
+    private void blacklist(Operator a,String cmd,Map< String, Object > p){long user=id(p,"personId");var r=row("SELECT * FROM tai_khoan WHERE ma_tai_khoan=? FOR UPDATE",user);check("khach_hang".equals(s(r,"vai_tro")),"Không phải khách hàng");boolean global="admin".equals(s(p,"source"));if(global)a.requireAdmin();long br=global&&cmd.equals("blacklist-remove")?0:id(p,"branchId");if(global&&cmd.equals("blacklist-add"))branch(a,br);if(!global){a.checkBranch(br);check(count("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND ma_chi_nhanh=?",user,br)>0,"Khách chưa có giao dịch tại chi nhánh");}String reason=req(p,"reason",255);if(cmd.equals("blacklist-add")){check(count("SELECT COUNT(*) FROM don_thue WHERE ma_khach_hang=? AND trang_thai='dang_thue'",user)==0,"Khách còn chuyến chưa thu hồi");String evidence=url(p,"evidence",true);var item=map("id",UUID.randomUUID().toString(),"personId",key("u",user),"branchId",key("b",br),"source",global?"admin":"manager","reason",reason,"evidence",evidence,"createdAt",LocalDateTime.now(VN_ZONE).toString());if(global){check(!"danh_sach_den".equals(s(r,"trang_thai")),"Khách đã bị khóa toàn hệ thống");update("UPDATE tai_khoan SET trang_thai='danh_sach_den',ly_do_khoa=?,ma_nguoi_khoa=?,ngay_khoa=NOW(),blacklist_toan_he_thong=? WHERE ma_tai_khoan=?",reason,a.id(),encode(List.of(item)),user);}else{var list=objects(r.get("blacklist_chi_nhanh"));check(list.stream().noneMatch(x->key("b",br).equals(s(x,"branchId"))),"Đã blacklist tại chi nhánh");list.add(item);update("UPDATE tai_khoan SET blacklist_chi_nhanh=? WHERE ma_tai_khoan=?",encode(list),user);}}else if(global){update("UPDATE tai_khoan SET trang_thai='hoat_dong',ly_do_khoa=NULL,ma_nguoi_khoa=NULL,ngay_khoa=NULL,blacklist_toan_he_thong=NULL WHERE ma_tai_khoan=? AND trang_thai='danh_sach_den'",user);}else{var list=objects(r.get("blacklist_chi_nhanh"));list.removeIf(x->key("b",br).equals(s(x,"branchId")));update("UPDATE tai_khoan SET blacklist_chi_nhanh=? WHERE ma_tai_khoan=?",encode(list),user);}}
     private void cancel(Operator a,Map< String, Object > p){long i=id(p,"id");var o=order(a,i);check(Set.of("cho_coc","da_coc","da_xac_nhan").contains(s(o,"trang_thai")),"Không thể hủy đơn ở trạng thái này");check(b(p,"confirmed"),"Cần xác nhận chính sách cọc");update("UPDATE don_thue SET trang_thai='da_huy',gio_giu_cho_den=NULL WHERE ma_don=?",i);}
     private void fine(Operator a,String cmd,Map< String, Object > p){if(cmd.equals("fine-collect")){long i=id(p,"id");var f=row("SELECT * FROM phi_phat_sinh WHERE ma_khoan_phi=? AND loai_phi='phat_nguoi' FOR UPDATE",i);long booking=n(f,"ma_don");order(a,booking);check("chua_thu".equals(s(f,"trang_thai_thu")),"Khoản phạt đã thu");update("UPDATE phi_phat_sinh SET trang_thai_thu='da_thu',ngay_thu=NOW() WHERE ma_khoan_phi=?",i);update("INSERT INTO giao_dich(ma_don,loai_giao_dich,phuong_thuc,so_tien,ma_giao_dich_cong,trang_thai) VALUES(?,'phu_phi','tien_mat',?,?,'thanh_cong')",booking,f.get("so_tien"),"FINE-"+i);if(count("SELECT COUNT(*) FROM phi_phat_sinh WHERE ma_don=? AND loai_phi='phat_nguoi' AND trang_thai_thu='chua_thu'",booking)==0)update("UPDATE don_thue SET trang_thai_ra_soat_phat_nguoi='da_xu_ly',ngay_ket_thuc_ra_soat=NOW() WHERE ma_don=?",booking);return;}long i=id(p,cmd.equals("fine-record")?"bookingId":"id");var o=order(a,i);check("hoan_thanh".equals(s(o,"trang_thai")),"Đơn chưa hoàn thành");var bb=row("SELECT MAX(IF(loai_bien_ban='giao',thoi_gian,NULL)) startAt,MAX(IF(loai_bien_ban='nhan',thoi_gian,NULL)) endAt FROM bien_ban_giao_nhan WHERE ma_don=? AND da_xac_nhan=1",i);check(bb.get("startAt")!=null&&bb.get("endAt")!=null,"Thiếu biên bản giao nhận");var end=date(map("x",time(bb.get("endAt"))),"x");int days=count("SELECT han_hau_kiem_ngay FROM cau_hinh_he_thong WHERE ma_cau_hinh=1");boolean within=!LocalDateTime.now(VN_ZONE).isAfter(end.plusDays(days));if(cmd.equals("fine-stage")){String stage=s(p,"state");check(Set.of("dang_theo_doi","ket_thuc_theo_doi").contains(stage),"Trạng thái không hợp lệ");if(stage.equals("dang_theo_doi"))check(within,"Đã hết thời hạn hậu kiểm");else check(count("SELECT COUNT(*) FROM phi_phat_sinh WHERE ma_don=? AND loai_phi='phat_nguoi' AND trang_thai_thu='chua_thu'",i)==0,"Còn khoản phạt chưa thu");update("UPDATE don_thue SET trang_thai_ra_soat_phat_nguoi=?,ma_quan_ly_ra_soat=?,ngay_bat_dau_ra_soat=COALESCE(ngay_bat_dau_ra_soat,NOW()),ngay_ket_thuc_ra_soat=IF(?='ket_thuc_theo_doi',NOW(),NULL) WHERE ma_don=?",stage,a.id(),stage,i);return;}check(within,"Đã hết thời hạn hậu kiểm");var at=date(p,"thoiGianViPham");var start=date(map("x",time(bb.get("startAt"))),"x");check(!at.isBefore(start)&&!at.isAfter(end),"Vi phạm ngoài thời gian giao nhận thực tế");String evidence=url(p,"evidence",true);update("INSERT INTO phi_phat_sinh(ma_don,loai,loai_phi,so_tien,ly_do,anh_minh_chung_urls,ma_thong_bao_phat,thoi_gian_vi_pham,ma_quan_ly_duyet,da_duyet) VALUES(?,'thu_them','phat_nguoi',?,?,?,?,?,?,1)",i,range(p,"soTien",1,999999999999L),req(p,"lyDo",255),encode(List.of(evidence)),req(p,"maThongBaoPhat",100),at,a.id());update("UPDATE don_thue SET trang_thai_ra_soat_phat_nguoi='phat_hien_vi_pham',ma_quan_ly_ra_soat=?,ngay_ket_thuc_ra_soat=NULL WHERE ma_don=?",a.id(),i);}
     private void invoice(Operator a,Map< String, Object > p){long i=id(p,"id");var o=order(a,i);check("hoan_thanh".equals(s(o,"trang_thai"))&&count("SELECT COUNT(*) FROM bien_ban_giao_nhan WHERE ma_don=? AND loai_bien_ban='nhan' AND da_xac_nhan=1",i)>0,"Chưa hoàn tất trả xe");if(count("SELECT COUNT(*) FROM hoa_don WHERE ma_don=? AND trang_thai='da_duyet'",i)>0)return;var amounts=row("SELECT COALESCE(SUM(IF(loai_giao_dich IN ('tien_coc','tien_con_lai'),so_tien,0)),0) rental,COALESCE(SUM(IF(loai_giao_dich='phu_phi' AND (ma_giao_dich_cong IS NULL OR ma_giao_dich_cong NOT LIKE 'FINE-%'),so_tien,0)),0) extra,COALESCE(SUM(IF(loai_giao_dich='hoan_tien',so_tien,0)),0) refund FROM giao_dich WHERE ma_don=? AND trang_thai='thanh_cong'",i);check(n(amounts,"rental")>=n(o,"tong_tien"),"Chưa thu đủ tiền thuê");check(count("SELECT COUNT(*) FROM phi_phat_sinh WHERE ma_don=? AND loai_phi<>'phat_nguoi' AND trang_thai_thu='chua_thu'",i)==0,"Chưa quyết toán phụ phí");long total=n(amounts,"rental")+n(amounts,"extra")-n(amounts,"refund");check(total>=0,"Tổng thanh toán không hợp lệ");update("INSERT INTO hoa_don(ma_don,so_hoa_don,tong_thanh_toan,ma_nguoi_duyet,trang_thai,ngay_duyet) VALUES(?,?,?,?, 'da_duyet',NOW()) ON DUPLICATE KEY UPDATE tong_thanh_toan=VALUES(tong_thanh_toan),ma_nguoi_duyet=VALUES(ma_nguoi_duyet),trang_thai='da_duyet',ngay_duyet=NOW()",i,"TN-"+i,total,a.id());}
