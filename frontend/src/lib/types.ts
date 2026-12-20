@@ -96,40 +96,6 @@ export type Kyc = {
   status: KycStatus;
   reason?: string;
 };
-// Gia tri dong bo voi don_thue.trang_thai_ra_soat_phat_nguoi (MySQL).
-export type FineReviewStatus =
-  | "chua_ra_soat"
-  | "dang_theo_doi"
-  | "phat_hien_vi_pham"
-  | "da_xu_ly"
-  | "ket_thuc_theo_doi";
-export type FineReview = {
-  state: FineReviewStatus;
-  staffCheckoutAt?: string;
-  managerId?: string;
-  note: string;
-  startedAt?: string;
-  resolvedAt?: string;
-};
-// Ban ghi phat nguoi duoc luu riêng tai bang phi_phat_sinh (loai_phi = phat_nguoi).
-export type PhiPhatSinh = {
-  id: string;
-  bookingId: string;
-  branchId: string;
-  loai: "thu_them";
-  loaiPhi: "phat_nguoi";
-  soTien: number;
-  lyDo: string;
-  anhMinhChungUrls: string[];
-  maThongBaoPhat: string;
-  thoiGianViPham: string;
-  maQuanLyDuyet: string;
-  daDuyet: boolean;
-  trangThaiThu: "chua_thu" | "da_thu";
-  createdAt: string;
-  ngayThu?: string;
-  smsNotification?: { phone: string; message: string; status: "opened" | "manually-confirmed"; at: string };
-};
 export type Booking = {
   id: string;
   branchId?: string;
@@ -157,6 +123,11 @@ export type Booking = {
   status: BookingStatus;
   assignedStaffId?: string;
   assignedDriverId?: string;
+  driverName?: string;
+  scheduledForMe?: boolean;
+  canCheckIn?: boolean;
+  canCheckOut?: boolean;
+  dispatchViewer?: string;
   refund?: number;
   checkin?: { km: number; fuel: number; photo: string; collected: number; otp: string; at: string };
   checkout?: {
@@ -168,14 +139,12 @@ export type Booking = {
     refund: number;
     settled: boolean;
   };
-  fineReview?: FineReview;
   contractBody?: string;
   invoiceNo?: string;
   invoiceTotal?: number;
   rating?: number;
   reviewComment?: string;
   managerReply?: string;
-  paidFine?: number;
   invoiceIssued?: boolean;
   reviewId?: string;
   cancelledAt?: string;
@@ -256,7 +225,6 @@ export type Category = {
 };
 export type Settings = {
   depositPercent?: number;
-  fineDays?: number;
   holdMinutes: number;
   cleaningBufferMinutes: number;
   kmPerDay: number;
@@ -265,7 +233,17 @@ export type Settings = {
 };
 export type AISettings = { model: string; prompt: string; enabled: boolean };
 export type Banner = { heading: string; subtitle: string; image: string; enabled: boolean };
+export type Driver = {
+  id: string;
+  branchId: string;
+  name: string;
+  grade: string;
+  expiry: string;
+  active: boolean;
+};
+
 export type Database = {
+  drivers?: Driver[];
   services?: Array<{ name: string; price: number; unit: string }>;
   contracts?: Array<{ booking_id: number; body: string; accepted_at: string; accepted_by: string }>;
   branches: Branch[];
@@ -280,7 +258,6 @@ export type Database = {
   fees: FeeRule[];
   reviews: Review[];
   blacklist: BlacklistRecord[];
-  phiPhatSinh: PhiPhatSinh[];
   categories: Category[];
   settings: Settings;
   ai: AISettings;

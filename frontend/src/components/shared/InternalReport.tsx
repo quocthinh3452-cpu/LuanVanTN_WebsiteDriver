@@ -18,16 +18,15 @@ export function InternalReport({ role }: { role: Role }) {
       bookings: bs.length,
       revenue,
       net: bs.reduce((s, b) => s + netRental(b), 0),
-      fine: bs.reduce((s, b) => s + (b.paidFine || 0), 0),
     };
   });
   const max = Math.max(1, ...rows.map((r) => r.revenue));
   function exportReport() {
     saveOffice(
-      "bao-cao-tn-drive.xlsx",
+      "bao-cao-tn-drive.xlsx",  
       excel([
-        ["Chi nhánh", "Xe", "Đơn", "Doanh thu thuê (đ)", "Thu ròng thuê (đ)", "Phạt thu hộ (đ)"],
-        ...rows.map((r) => [r.branch.name, r.vehicles, r.bookings, r.revenue, r.net, r.fine]),
+        ["Chi nhánh", "Xe", "Đơn", "Doanh thu thuê (đ)", "Thu ròng thuê (đ)"],
+        ...rows.map((r) => [r.branch.name, r.vehicles, r.bookings, r.revenue, r.net]),
         [],
         [
           "Đơn",
@@ -38,7 +37,6 @@ export function InternalReport({ role }: { role: Role }) {
           "Phụ phí",
           "Hoàn",
           "Doanh thu thuê (đ)",
-          "Phạt thu hộ (đ)",
         ],
         ...bookings.map((b) => [
           b.id,
@@ -49,7 +47,6 @@ export function InternalReport({ role }: { role: Role }) {
           b.paidExtra || 0,
           b.paidRefund || 0,
           earned(b),
-          b.paidFine || 0,
         ]),
       ]),
     );
@@ -96,17 +93,16 @@ export function InternalReport({ role }: { role: Role }) {
       </div>
       <Panel
         title="Dữ liệu chi tiết theo chi nhánh"
-        subtitle="Doanh thu gồm thực thu đơn hoàn thành và cọc giữ lại khi hủy. Thu ròng thuê bao gồm cả tiền đã nhận của đơn đang mở. Phạt nguội tách riêng."
+        subtitle="Doanh thu gồm thực thu đơn hoàn thành và cọc giữ lại khi hủy. Thu ròng thuê bao gồm cả tiền đã nhận của đơn đang mở."
       >
         <DataTable
-          headers={["Chi nhánh", "Số xe", "Số đơn", "Doanh thu thuê xe", "Thu ròng thuê", "Phạt thu hộ"]}
+          headers={["Chi nhánh", "Số xe", "Số đơn", "Doanh thu thuê xe", "Thu ròng thuê"]}
           rows={rows.map((r) => [
             r.branch.name,
             String(r.vehicles),
             String(r.bookings),
             money(r.revenue),
             money(r.net),
-            money(r.fine),
           ])}
         />
       </Panel>

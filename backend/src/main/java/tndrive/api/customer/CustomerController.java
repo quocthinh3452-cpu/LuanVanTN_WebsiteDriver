@@ -55,11 +55,12 @@ public class CustomerController {
     }
 
     public record BookingResponse(long id, long vehicleId, String status, LocalDateTime from,
-                                  LocalDateTime to, BigDecimal total, String fineReviewStatus) {
+                                  LocalDateTime to, BigDecimal total) {
         static BookingResponse from(Booking b) {
-            return new BookingResponse(b.id(), b.vehicleId(), b.status(), b.start(), b.end(), b.total(), b.fineReviewStatus());
+            return new BookingResponse(b.id(), b.vehicleId(), b.status(), b.start(), b.end(), b.total());
         }
     }
+
 
     public record HoldResponse(long bookingId, BigDecimal total, BigDecimal deposit, LocalDateTime expiresAt) {
         static HoldResponse from(HoldReceipt r) {
@@ -95,10 +96,6 @@ public class CustomerController {
             Object rating,
             String reviewComment,
             String managerReply,
-            String fineReviewStatus,
-            String fineReviewNote,
-            Object fineReviewStartedAt,
-            Object fineReviewResolvedAt,
             String contractBody,
             String invoiceNo,
             Object invoiceTotal,
@@ -120,8 +117,6 @@ public class CustomerController {
                    d.ngay_nhan, d.ngay_tra, d.gio_giu_cho_den,
                    d.tien_thue_xe, d.tien_dich_vu+d.tien_tai_xe AS tien_dich_vu, d.tien_giam_gia,
                    d.tong_tien, d.tien_coc, d.trang_thai, d.ngay_dat,
-                   d.trang_thai_ra_soat_phat_nguoi, d.ghi_chu_hau_kiem,
-                   d.ngay_bat_dau_ra_soat, d.ngay_ket_thuc_ra_soat,
                    x.dong_xe, x.bien_so,
                    k.trang_thai AS kyc_trang_thai, k.ly_do_tu_choi,
                    dg.so_sao, dg.noi_dung, dg.phan_hoi_quan_ly, ct.body,h.so_hoa_don,h.tong_thanh_toan,
@@ -134,7 +129,7 @@ public class CustomerController {
             LEFT JOIN hoa_don h ON h.ma_don=d.ma_don AND h.trang_thai='da_duyet'
             LEFT JOIN (SELECT ma_don,SUM(IF(loai_giao_dich='tien_coc',so_tien,0)) dep,
                SUM(IF(loai_giao_dich='tien_con_lai',so_tien,0)) bal,
-               SUM(IF(loai_giao_dich='phu_phi' AND COALESCE(ma_giao_dich_cong,'') NOT LIKE 'FINE-%',so_tien,0)) extra,
+               SUM(IF(loai_giao_dich='phu_phi',so_tien,0)) extra,
                SUM(IF(loai_giao_dich='hoan_tien',so_tien,0)) refund
                FROM giao_dich WHERE trang_thai='thanh_cong' GROUP BY ma_don) g ON g.ma_don=d.ma_don
             LEFT JOIN danh_gia dg ON dg.ma_don = d.ma_don
@@ -162,10 +157,6 @@ public class CustomerController {
                 rs.getObject("so_sao"),
                 rs.getString("noi_dung"),
                 rs.getString("phan_hoi_quan_ly"),
-                rs.getString("trang_thai_ra_soat_phat_nguoi"),
-                rs.getString("ghi_chu_hau_kiem"),
-                rs.getObject("ngay_bat_dau_ra_soat"),
-                rs.getObject("ngay_ket_thuc_ra_soat"),
                 rs.getString("body"),
                 rs.getString("so_hoa_don"),
                 rs.getObject("tong_thanh_toan"),

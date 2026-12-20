@@ -11,7 +11,6 @@ public final class MediaUseCases {
             case "kyc" -> Set.of("ROLE_CUSTOMER","ROLE_STAFF");
             case "review" -> Set.of("ROLE_CUSTOMER");
             case "condition" -> Set.of("ROLE_STAFF");
-            case "fine" -> Set.of("ROLE_MANAGER");
             case "blacklist" -> Set.of("ROLE_MANAGER","ROLE_ADMIN");
             default -> throw new IllegalArgumentException("Loại ảnh không hợp lệ");
         };

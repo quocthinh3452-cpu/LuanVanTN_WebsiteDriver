@@ -129,8 +129,23 @@ export function mergeStaffApiBookings(
     const oldBooking = prev.bookings.find((b) => b.id === bookingId);
 
     apiBookings.push({
-      assignedStaffId: r.staffId ? "u" + r.staffId : undefined,
-      assignedDriverId: r.driverId ? "u" + r.driverId : undefined,
+      driverName: r.driverName || undefined,
+
+scheduledForMe: r.scheduledForMe === true,
+
+canCheckIn: r.canCheckIn === true,
+
+canCheckOut: r.canCheckOut === true,
+
+dispatchViewer: currentStaffId,
+
+assignedStaffId: r.staffId
+  ? "u" + r.staffId
+  : undefined,
+
+assignedDriverId: r.driverId
+  ? "tx" + r.driverId
+  : undefined,
       id: bookingId,
       branchId,
       vehicleId,
@@ -181,7 +196,7 @@ export function mergeStaffApiBookings(
         id: makeId("TASK"),
         bookingId,
         staffId: "u" + r.staffId,
-        driverId: r.driverId ? "u" + r.driverId : undefined,
+        driverId: r.driverId ? "tx" + r.driverId : undefined,
         branchId,
         status: "assigned",
       });

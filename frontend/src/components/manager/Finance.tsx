@@ -20,8 +20,7 @@ export function Finance() {
         title={"Doanh thu thuê xe · " + money(bookings.reduce((n, b) => n + earned(b), 0))}
         subtitle="Gồm thực thu đơn hoàn thành và phần cọc giữ lại của đơn hủy."
       >
-        Thu ròng cho thuê (kể cả đơn đang mở) <b>{money(bookings.reduce((n, b) => n + netRental(b), 0))}</b> · Phạt
-        nguội thu hộ <b>{money(bookings.reduce((n, b) => n + (b.paidFine || 0), 0))}</b>
+        Thu ròng cho thuê (kể cả đơn đang mở) <b>{money(bookings.reduce((n, b) => n + netRental(b), 0))}</b>
       </Panel>
       <MetricGrid
         items={[
@@ -45,7 +44,6 @@ export function Finance() {
             "Phụ phí",
             "Hoàn tiền",
             "Doanh thu thuê",
-            "Phạt thu hộ",
             "Trạng thái",
           ]}
           rows={income.map((x) => [
@@ -56,7 +54,6 @@ export function Finance() {
             money(x.extra),
             money(x.refund),
             money(earned(x.b)),
-            money(x.b.paidFine || 0),
             <BookingBadge key={x.b.id} booking={x.b} />,
           ])}
         />

@@ -15,13 +15,40 @@ public final class JdbcAccountAdapter implements AccountPort {
         return insert(name, phone, hash, "khach_hang", null);
     }
     @Override @Transactional
-    public long createEmployee(String name, String phone, String hash, String initialCipher,
-                               String role, long branchId) {
+    public long createEmployee(String name,
+                               String phone,
+                               String hash,
+                               String initialCipher,
+                               String role,
+                               long branchId) {
+
+        // Kiểm tra số điện thoại đã thuộc tài xế hay chưa
+        if (!jdbc.queryForList("""
+        SELECT ma_tai_xe
+        FROM tai_xe
+        WHERE so_dien_thoai = ?
+        FOR UPDATE
+        """, phone).isEmpty()) {
+
+            throw new IllegalArgumentException(
+                    "Số điện thoại đã thuộc hồ sơ tài xế, không thể tạo tài khoản nhân sự"
+            );
+        }
+
+        // Tạo tài khoản nhân sự
         long id = insert(name, phone, hash, role, initialCipher);
+
+        // Phân nhân sự vào chi nhánh
         jdbc.update("""
-            INSERT INTO nhan_su_chi_nhanh(ma_tai_khoan,ma_chi_nhanh,ngay_bat_dau,dang_lam_viec)
-            VALUES(?,?,CURDATE(),1)
-            """, id, branchId);
+        INSERT INTO nhan_su_chi_nhanh(
+            ma_tai_khoan,
+            ma_chi_nhanh,
+            ngay_bat_dau,
+            dang_lam_viec
+        )
+        VALUES(?, ?, CURDATE(), 1)
+        """, id, branchId);
+
         return id;
     }
     private long insert(String name, String phone, String hash, String role, String cipher) {

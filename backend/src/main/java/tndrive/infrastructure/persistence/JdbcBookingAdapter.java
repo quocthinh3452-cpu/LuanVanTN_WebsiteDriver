@@ -19,12 +19,12 @@ public final class JdbcBookingAdapter implements BookingPort {
     public JdbcBookingAdapter(JdbcTemplate jdbc){this.jdbc=jdbc;}
     @Override public List<Booking> findCustomerBookings(String phone){
         return jdbc.query("""
-            SELECT d.ma_don,d.ma_xe,d.trang_thai,d.ngay_nhan,d.ngay_tra,d.tong_tien,d.trang_thai_ra_soat_phat_nguoi
+            SELECT d.ma_don,d.ma_xe,d.trang_thai,d.ngay_nhan,d.ngay_tra,d.tong_tien
             FROM don_thue d JOIN tai_khoan a ON a.ma_tai_khoan=d.ma_khach_hang
             WHERE a.so_dien_thoai=? ORDER BY d.ngay_dat DESC
             """,(rs,i)->new Booking(rs.getLong("ma_don"),rs.getLong("ma_xe"),rs.getString("trang_thai"),
-            rs.getTimestamp("ngay_nhan").toLocalDateTime(),rs.getTimestamp("ngay_tra").toLocalDateTime(),
-            rs.getBigDecimal("tong_tien"),rs.getString("trang_thai_ra_soat_phat_nguoi")),phone);
+                rs.getTimestamp("ngay_nhan").toLocalDateTime(),rs.getTimestamp("ngay_tra").toLocalDateTime(),
+                rs.getBigDecimal("tong_tien")),phone);
     }
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 

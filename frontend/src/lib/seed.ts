@@ -45,11 +45,9 @@ export function seed():Database {
  const b4=mk("TN-1004","v4","completed",plusDays(-14),plusDays(-11));
  b4.checkin={km:11750,fuel:85,photo:"anh-giao.jpg",collected:b4.balance,otp:"123456",at:plusDays(-14)};
  b4.checkout={km:12000,fuel:75,photo:"anh-tra.jpg",at:plusDays(-11),extraFee:0,refund:0,settled:true};
- b4.fineReview={state:"ket_thuc_theo_doi",note:"Quản lý đã đối chiếu và kết thúc giai đoạn theo dõi sau trả xe.",staffCheckoutAt:plusDays(-11),managerId:"m1",startedAt:plusDays(-11),resolvedAt:plusDays(-10)};
  const b5=mk("TN-1005","v5","completed",plusDays(-6),plusDays(-4));
  b5.checkin={km:31200,fuel:80,photo:"anh-giao.jpg",collected:b5.balance,otp:"123456",at:plusDays(-6)};
  b5.checkout={km:31500,fuel:45,photo:"anh-tra.jpg",at:plusDays(-4),extraFee:100000,refund:0,settled:true};
- b5.fineReview={state:"dang_theo_doi",note:"Staff đã bàn giao hồ sơ trả xe. Manager theo dõi thông báo phạt nguội sau chuyến đi; không giữ thêm 30% tiền thuê.",staffCheckoutAt:plusDays(-4),startedAt:plusDays(-4)};
  const b6=mk("TN-1006","v7","holding",plusDays(5),plusDays(7),"c2");
  b6.createdAt=new Date().toISOString();b6.expiresAt=plusHours(1/6);
  return {
@@ -83,7 +81,6 @@ export function seed():Database {
   ],
   reviews:[],
   blacklist:[],
-  phiPhatSinh:[],
   categories:[
    {id:"ca1",group:"Hãng xe",name:"Toyota",active:true},
    {id:"ca2",group:"Hãng xe",name:"Mazda",active:true},

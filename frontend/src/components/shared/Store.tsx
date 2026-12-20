@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState } from "react";
-import type { Database, Session, FineReviewStatus, Booking, Person, Role } from "@/lib/types";
+import type { Database, Session, Person, Role } from "@/lib/types";
 import { seed } from "@/lib/seed";
 import { expireHolds, nowValue } from "@/lib/rules";
 import { apiFetch, tnDriveApi, type ApiUserMe } from "@/lib/api";
@@ -17,44 +17,7 @@ const ROLE_MAP: Record<ApiUserMe["role"], Role> = {
 };
 
 export function migrateDemoDatabase(original: Database): Database {
-  const db = { ...original, phiPhatSinh: original.phiPhatSinh || [] };
-  const states: Record<string, FineReviewStatus> = {
-    "awaiting-manager": "dang_theo_doi",
-    "waiting-police": "dang_theo_doi",
-    "violation-detected": "phat_hien_vi_pham",
-    cleared: "ket_thuc_theo_doi",
-    chua_ra_soat: "chua_ra_soat",
-    dang_theo_doi: "dang_theo_doi",
-    phat_hien_vi_pham: "phat_hien_vi_pham",
-    da_xu_ly: "da_xu_ly",
-    ket_thuc_theo_doi: "ket_thuc_theo_doi",
-  };
-  return {
-    ...db,
-    bookings: db.bookings.map((b) => {
-      const oldStatus = String(b.status);
-      const status = (
-        oldStatus === "pending-fine-review" ? (b.checkout?.settled ? "completed" : "rented") : b.status
-      ) as Booking["status"];
-      const oldReview = b.fineReview;
-      const oldState = oldReview?.state ? String(oldReview.state) : "";
-      const state = states[oldState] || (status === "completed" ? "ket_thuc_theo_doi" : "chua_ra_soat");
-      const startedAt =
-        oldReview?.startedAt || (oldReview as unknown as { checkedAt?: string })?.checkedAt || b.checkout?.at;
-      const fineReview =
-        status === "completed"
-          ? {
-              state,
-              note: oldReview?.note || "Hồ sơ kế thừa từ bản V3 trước.",
-              staffCheckoutAt: oldReview?.staffCheckoutAt || b.checkout?.at,
-              startedAt,
-              managerId: oldReview?.managerId,
-              resolvedAt: oldReview?.resolvedAt,
-            }
-          : oldReview;
-      return { ...b, status, fineReview };
-    }),
-  };
+  return original;
 }
 
 type Store = {

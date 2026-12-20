@@ -36,7 +36,7 @@ export const SCREENS: Record<Role, Screen[]> = {
     make("lich-lam-viec", "Lịch làm việc & nhiệm vụ", "simple", "Lịch Check-in, Check-out và phân công"),
     make("tham-dinh-kyc", "Thẩm định KYC khách hàng", "kyc-review", "Kiểm tra CCCD, GPLX và duyệt đơn"),
     make("ban-giao", "Bàn giao xe (Check-in)", "checkin", "Ghi nhận hiện trạng, thu tiền còn lại và xác thực OTP"),
-    make("thu-hoi", "Thu hồi xe (Check-out)", "checkout", "Tính phụ phí, quyết toán và bàn giao hồ sơ hậu kiểm"),
+    make("thu-hoi", "Thu hồi xe (Check-out)", "checkout", "Tính phụ phí, quyết toán và hoàn tất đơn thuê"),
     make("cap-nhat-xe", "Cập nhật tình trạng xe", "vehicle-condition", "Km, nhiên liệu, vệ sinh và bảo trì"),
   ],
   manager: [
@@ -44,11 +44,16 @@ export const SCREENS: Record<Role, Screen[]> = {
     make("tong-quan", "Tổng quan chi nhánh", "dashboard", "Số đơn, doanh thu, đội xe và lịch giao nhận", false),
     make("ho-so", "Thông tin tài khoản", "profile", "Xem thông tin và đổi mật khẩu", false),
     make("nhan-vien", "Nhân viên & phân ca", "shift", "Lập ca trực và tránh trùng lịch"),
-    make("phan-cong", "Phân công nhiệm vụ & tài xế", "assignment", "Điều phối nhân sự theo đơn đã duyệt KYC"),
+    make(
+        "phan-cong",
+        "Phân công nhiệm vụ & tài xế",
+        "assignment",
+        "Phân tài xế theo chuyến và điều phối nhân viên theo ca"
+      ),
     make("thong-tin-chi-nhanh", "Thông tin chi nhánh", "simple", "Giờ mở cửa, hotline và ảnh chi nhánh"),
     make("xe-chi-nhanh", "Quản lý xe chi nhánh", "fleet", "Thêm xe, cập nhật biển số, giá và ảnh"),
     make("bao-duong", "Lịch bảo dưỡng", "maintenance", "Khóa lịch xe để bảo trì và sửa chữa"),
-    make("hoa-don", "Hợp đồng & hóa đơn", "invoices", "Rà soát hậu kiểm phạt nguội và phát hành chứng từ"),
+    make("hoa-don", "Hợp đồng & hóa đơn", "invoices", "Quản lý hợp đồng và phát hành chứng từ thuê xe"),
     make("doanh-thu", "Doanh thu chi nhánh", "finance", "Đối soát cọc, tiền thuê còn lại và phụ phí"),
     make("voucher", "Voucher chi nhánh", "voucher", "Khuyến mãi chỉ áp dụng tại bãi phụ trách"),
     make("phu-phi", "Phụ phí & bồi thường", "fees", "Quy tắc phí trễ, vượt km và hư hỏng"),

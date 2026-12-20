@@ -61,7 +61,6 @@ export function TripDetails({ b, close }: { b: Booking; close: () => void }) {
       ? ["Tổng hóa đơn: " + money(b.invoiceTotal ?? b.total)]
       : []),
     "Thực thu: " + money(netRental(b)),
-    "Chưa gồm phạt nguội sau chuyến.",
   ];
   function card(x: Review, title: string) {
     return (

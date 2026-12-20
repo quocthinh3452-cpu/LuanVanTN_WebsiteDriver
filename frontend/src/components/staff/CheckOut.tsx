@@ -4,10 +4,10 @@ import { useScope } from "../shared/helpers";
 import { useStore } from "../shared/Store";
 import { futureDate } from "../shared/time";
 import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup, ActionIcon } from "../shared/UI";
-import { checkoutCost, dt, getPhoto, isImage, money, nowValue } from "@/lib/rules";
+import { checkoutCost, dt, getPhoto, isImage, money } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
 import { apiFetch, tnDriveApi } from "@/lib/api";
-import { mergeStaffApiBookings } from "./KycReview";
+import { useDispatchFeed } from "./useDispatchFeed";
 
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 
@@ -16,18 +16,6 @@ export function StaffCheckout() {
   const { authHeader } = useStore();
   const currentStaff = session?.role === "staff" ? session.personId : "s1";
 
-  useEffect(() => {
-    if (!authHeader) return;
-    const numericBranchId = Number(String(branchId).replace(/\D/g, "")) || 1;
-    tnDriveApi
-      .staffBookings(authHeader, numericBranchId)
-      .then((rows) => {
-        if (Array.isArray(rows)) {
-          mutate((prev) => mergeStaffApiBookings(prev, rows, currentStaff, branchId));
-        }
-      })
-      .catch(() => {});
-  }, [authHeader, branchId]);
 
   const [damageId, setDamageId] = useState(""),
     [rates, setRates] = useState<typeof db.fees | null>(null);
@@ -46,7 +34,6 @@ export function StaffCheckout() {
       live = false;
     };
   }, [authHeader, branchId]);
-  const orders = bookings.filter((b) => b.status === "rented" && b.assignedStaffId === currentStaff);
   const [id, setId] = useState(""),
     [km, setKm] = useState(""),
     [returnAt, setReturnAt] = useState(futureDate(0)),
@@ -55,6 +42,55 @@ export function StaffCheckout() {
     [fuel, setFuel] = useState(60),
     [submitting, setSubmitting] = useState(false),
     [open, setOpen] = useState(false);
+    const ready = useDispatchFeed(
+  open || submitting
+);
+
+// Danh sách đơn đã phân công và lịch trả xe
+const plan = bookings
+  .filter(
+    (x) =>
+      ready &&
+      x.dispatchViewer === currentStaff &&
+      x.assignedStaffId === currentStaff &&
+      [
+        "deposited",
+        "kyc-approved",
+        "rented",
+      ].includes(x.status)
+  )
+  .sort(
+    (a, b) =>
+      Date.parse(a.end) - Date.parse(b.end)
+  )
+  .map((x) => {
+    const vehicle = db.vehicles.find(
+      (v) => v.id === x.vehicleId
+    );
+
+    let reason = "";
+
+    if (x.status !== "rented") {
+      reason = "Chờ bàn giao";
+    } else if (x.canCheckOut !== true) {
+      reason = "Chưa được thu hồi";
+    } else if (!vehicle) {
+      reason = "Thiếu thông tin xe";
+    } else if (!rates) {
+      reason = "Chưa tải được bảng phí";
+    }
+
+    return {
+      x,
+      vehicle,
+      reason,
+    };
+  });
+
+// Danh sách được phép quyết toán và thu hồi
+const orders = plan
+  .filter((row) => !row.reason)
+  .map((row) => row.x);
 
   const b = orders.find((o) => o.id === id) || orders[0],
     car = db.vehicles.find((v) => v.id === b?.vehicleId);
@@ -121,12 +157,6 @@ export function StaffCheckout() {
                   refund: calculation.refund,
                   settled: true,
                 },
-                fineReview: {
-                  state: "dang_theo_doi",
-                  note: "Staff đã hoàn thành Check-out; chuyển biên bản giao nhận cho Manager theo dõi phạt nguội.",
-                  staffCheckoutAt: nowValue(),
-                  startedAt: nowValue(),
-                },
               }
             : x,
         ),
@@ -148,8 +178,8 @@ export function StaffCheckout() {
 
   return (
     <Panel
-      title={`Đơn đang thuê (${orders.length})`}
-      subtitle="Phí được tính theo quy tắc chi nhánh. Trả trước hơn 3 giờ có thể phát sinh hoàn tiền."
+      title={`Lịch thu hồi xe (${plan.length})`}
+subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp theo giờ trả dự kiến.`}
       action={
         <FormPopup
           inline
@@ -160,7 +190,16 @@ export function StaffCheckout() {
           disabled={!b || !car || !rates}
         >
           {b && car ? (
-            <form onSubmit={submit} className="form-grid">
+            <form
+  key={b.id}
+  onSubmit={submit}
+  className="form-grid"
+>
+  {b.driverName && (
+    <Notice>
+      Tài xế phụ trách · {b.driverName}
+    </Notice>
+  )}
               <label className="field">
                 Chọn đơn thuê
                 <select
@@ -254,7 +293,14 @@ export function StaffCheckout() {
               <Notice>
                 Hoàn thành Check-out sẽ đóng đơn thuê ngay (`hoan_thanh`) và chuyển xe sang trạng thái cần vệ sinh.
               </Notice>
-              <FormActions label={submitting ? "Đang quyết toán..." : "Hoàn tất Check-out & đơn thuê"} />
+              <FormActions
+  disabled={submitting}
+  label={
+    submitting
+      ? "Đang quyết toán..."
+      : "Hoàn tất Check-out & đơn thuê"
+  }
+/>
             </form>
           ) : (
             <Empty title="Chưa có đơn đang thuê" />
@@ -263,26 +309,43 @@ export function StaffCheckout() {
       }
     >
       <DataTable
-        unit="đơn"
-        headers={["Mã đơn", "Xe", "Khách", "Trả dự kiến", "Thao tác"]}
-        rows={orders.map((x) => [
-          <b key={x.id}>#{x.id}</b>,
-          db.vehicles.find((v) => v.id === x.vehicleId)?.name || "",
-          x.name,
-          dt(x.end),
-          <ActionIcon
-            key={x.id}
-            action="check"
-            label="Thu hồi xe"
-            showLabel
-            onClick={() => {
-              setId(x.id);
-              setKm("");
-              setOpen(true);
-            }}
-          />,
-        ])}
-      />
+  unit="đơn"
+  headers={[
+    "Mã đơn",
+    "Khách hàng",
+    "Xe / biển số",
+    "Trả dự kiến",
+    "Thao tác",
+  ]}
+  rows={plan.map(
+    ({ x, vehicle, reason }) => [
+      "#" + x.id,
+
+      x.name,
+
+      vehicle
+        ? `${vehicle.name} · ${vehicle.plate}`
+        : "—",
+
+      dt(x.end),
+
+      <ActionIcon
+        key={x.id}
+        action="check"
+        label={reason || "Thu hồi xe"}
+        showLabel
+        disabled={!!reason || submitting}
+        onClick={() => {
+          if (reason || submitting) return;
+
+          setId(x.id);
+          setKm("");
+          setOpen(true);
+        }}
+      />,
+    ]
+  )}
+/>
     </Panel>
   );
 }

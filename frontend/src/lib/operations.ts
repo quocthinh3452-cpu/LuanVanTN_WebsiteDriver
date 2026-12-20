@@ -6,7 +6,6 @@ const cmd=(name:string,payload:object)=>({name,payload});
 // Translate a single existing UI action into an allow-listed API command, never send a database dump.
 export function buildCommand(old:Database,next:Database){
  let row;
- if((row=changed(old.phiPhatSinh,next.phiPhatSinh))){if(!old.phiPhatSinh.some(x=>x.id===row!.id))return cmd("fine-record",{...row,evidence:row.anhMinhChungUrls[0]});if(row.trangThaiThu==="da_thu")return cmd("fine-collect",{id:row.id});throw Error("Trạng thái SMS không được lưu tự động.");}
  if((row=changed(old.blacklist,next.blacklist)))return cmd("blacklist-add",row);
  if((row=removed(old.blacklist,next.blacklist)))return cmd("blacklist-remove",row);
  if((row=changed(old.tasks,next.tasks)))return cmd("assignment-save",row);
@@ -21,7 +20,7 @@ export function buildCommand(old:Database,next:Database){
  if((row=changed(old.vouchers,next.vouchers)))return cmd("voucher-save",{...row,create:!old.vouchers.some(x=>x.id===row!.id)});
  if((row=changed(old.fees,next.fees)))return cmd("fee-save",{...row,create:!old.fees.some(x=>x.id===row!.id)});
  if((row=changed(old.reviews,next.reviews)))return cmd("review-reply",row);
- if((row=changed(old.bookings,next.bookings))){const previous=old.bookings.find(x=>x.id===row!.id);if(row.invoiceIssued&&!previous?.invoiceIssued)return cmd("invoice-issue",{id:row.id});if(row.fineReview?.state!==previous?.fineReview?.state)return cmd("fine-stage",{id:row.id,state:row.fineReview?.state});}
+ if((row=changed(old.bookings,next.bookings))){const previous=old.bookings.find(x=>x.id===row!.id);if(row.invoiceIssued&&!previous?.invoiceIssued)return cmd("invoice-issue",{id:row.id});}
  if(JSON.stringify(old.settings)!==JSON.stringify(next.settings))return cmd("settings-save",next.settings);
  if(JSON.stringify(old.ai)!==JSON.stringify(next.ai))return cmd("ai-save",next.ai);
  if(JSON.stringify(old.banner)!==JSON.stringify(next.banner))return cmd("banner-save",next.banner);

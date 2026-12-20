@@ -15,7 +15,7 @@ type ChatMessage = {
 const LOGGED_IN_SUGGESTIONS = [
   "Kiểm tra trạng thái hồ sơ KYC và đơn thuê gần nhất của tôi",
   "Tư vấn chọn xe 7 chỗ phù hợp đi gia đình 3 ngày và mã voucher tốt nhất",
-  "Tính dự kiến tiền cọc và quy định phạt nguội sau khi trả xe",
+  "Tính dự kiến tiền cọc và quy định hủy đơn thuê xe",
   "Chi nhánh nào đang có xe sẵn sàng giá dưới 1 triệu/ngày?",
 ];
 

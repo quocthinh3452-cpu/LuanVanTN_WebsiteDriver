@@ -2,7 +2,7 @@
 import type { Role } from "@/lib/types";
 import { useScope } from "./helpers";
 import { Panel, Notice, DataTable, BookingBadge, MetricGrid } from "./UI";
-import { dt, money, earned, netRental } from "@/lib/rules";
+import { dt, money, earned } from "@/lib/rules";
 
 export function InternalDashboard({ role }: { role: Role }) {
   const { db, cars, bookings } = useScope(role);
@@ -52,15 +52,6 @@ export function InternalDashboard({ role }: { role: Role }) {
               ["Đã đặt cọc", bookings.filter((b) => b.status === "deposited").length, "Thẩm định KYC"],
               ["Đã duyệt KYC", bookings.filter((b) => b.status === "kyc-approved").length, "Chuẩn bị bàn giao xe"],
               ["Đang thuê", bookings.filter((b) => b.status === "rented").length, "Chờ thu hồi xe"],
-              [
-                "Đang hậu kiểm phạt nguội",
-                bookings.filter(
-                  (b) =>
-                    b.status === "completed" &&
-                    ["dang_theo_doi", "phat_hien_vi_pham"].includes(b.fineReview?.state || ""),
-                ).length,
-                "Theo dõi sau trả xe",
-              ],
             ].map(([a, n, label]) => (
               <div key={String(a)}>
                 <div>

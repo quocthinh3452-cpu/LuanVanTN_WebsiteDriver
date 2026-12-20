@@ -272,15 +272,21 @@ export const tnDriveApi = {
       body: JSON.stringify({ reason }),
     }),
   checkIn: (
-    authHeader: string,
-    bookingId: number,
-    payload: { soKm: number; nhienLieu: number; collectedBalance: number; photoUrl: string },
-  ) =>
-    apiFetch<any>(`/api/staff/bookings/${bookingId}/checkin`, {
-      method: "POST",
-      authHeader,
-      body: JSON.stringify(payload),
-    }),
+  authHeader: string,
+  bookingId: number,
+  payload: {
+    soKm: number;
+    nhienLieu: number;
+    collectedBalance: number;
+    photoUrl: string;
+    driverId?: string;
+  },
+) =>
+  apiFetch<any>(`/api/staff/bookings/${bookingId}/checkin`, {
+    method: "POST",
+    authHeader,
+    body: JSON.stringify(payload),
+  }),
   checkOut: (
     authHeader: string,
     bookingId: number,

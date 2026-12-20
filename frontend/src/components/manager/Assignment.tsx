@@ -1,213 +1,573 @@
 "use client";
+
 import { useState, type FormEvent } from "react";
-import type { Task } from "@/lib/types";
+import type { Booking } from "@/lib/types";
+import { dt, overlaps } from "@/lib/rules";
 import { useScope, str, opt } from "../shared/helpers";
-import { Panel, Select, Notice, DataTable, FormActions, FormPopup } from "../shared/UI";
-import { makeId, overlaps } from "@/lib/rules";
+import {
+  Panel,
+  Field,
+  Select,
+  Notice,
+  Modal,
+  DataTable,
+  FormActions,
+} from "../shared/UI";
+
+const grades = [
+  "B", "B1", "B2", "C", "C1",
+  "D", "D1", "D2", "E"
+];
+
+const today = () =>
+  new Date().toLocaleDateString("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh",
+  });
 
 export function ManagerAssignment() {
-  const { db, branchId, bookings, mutate, toast, command } = useScope("manager");
-  const [open, setOpen] = useState(false);
+  const {
+    db,
+    branchId,
+    bookings,
+    toast,
+    command,
+  } = useScope("manager");
 
-  const orders = bookings.filter((b) => b.status === "kyc-approved");
-  const [selected, setSelected] = useState(""),
-    [handover, setHandover] = useState("");
-  const chosen = orders.find((x) => x.id === selected) || orders[0];
-  const staff = db.people.filter((p) => p.role === "staff" && p.branchId === branchId && p.active);
-  const [adding,setAdding]=useState(false);
-  const candidates=staff.filter(x=>!x.licenseClass?.trim());
-  const pickupId=handover||chosen?.assignedStaffId||staff[0]?.id;
-  const seats=db.vehicles.find(x=>x.id===chosen?.vehicleId)?.seats??0;
-  const drivers=staff.filter(x=>x.id!==pickupId && (seats>9?["D","D1","D2","E"]:
-      ["B","B1","B2","C","C1","D","D1","D2","E"]).includes(x.licenseClass?.trim().toUpperCase()||""));
-  const tasks = db.tasks.filter(
-    (t) =>
-      t.branchId === branchId &&
-      bookings.some((b) => b.id === t.bookingId && ["kyc-approved", "rented"].includes(b.status)),
+  const [selected, setSelected] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Danh sách tài xế riêng của chi nhánh
+  const drivers = (db.drivers ?? []).filter(
+    (d) => d.branchId === branchId
   );
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const f = new FormData(e.currentTarget),
-      bookingId = str(f, "booking"),
-      staffId = str(f, "staff"),
-      driverId = str(f, "driver");
-    const b = db.bookings.find((x) => x.id === bookingId),
-      person = db.people.find((p) => p.id === staffId);
-    if (!b || b.status !== "kyc-approved" || !person) {
-      toast("Đơn hoặc nhân sự chưa hợp lệ.", "bad");
-      return;
-    }
-    const at = new Date(b.start).getTime();
-    function onShift(id: string) {
-      const end=Date.parse(b!.end);
-      const shifts=db.shifts.filter(s=>s.personId===id&&s.branchId===branchId);
-      return shifts.some(s=>Date.parse(s.start)<=at&&at<Date.parse(s.end))
-        && (id===staffId||shifts.some(s=>Date.parse(s.start)<end&&end<=Date.parse(s.end)));
-    }
-    if (!onShift(staffId)) {
-      toast("Nhân viên chưa có ca trực tại thời điểm giao xe.", "bad");
-      return;
-    }
-    const conflicting = (id: string) =>
-      db.tasks.some(
-        (t) =>
-          t.bookingId !== b.id &&
-          (t.staffId === id || t.driverId === id) &&
-          (() => {
-            const x = db.bookings.find((b) => b.id === t.bookingId);
-            return !!x && ["kyc-approved", "rented"].includes(x.status) && overlaps(b.start, b.end, x.start, x.end);
-          })(),
-      );
-    if (conflicting(staffId)) {
-      toast("Nhân viên đang được phân công đơn trùng lịch.", "bad");
-      return;
-    }
-    if (b.service === "driver") {
-      const d = db.people.find((p) => p.id === driverId && p.active);
-      if (driverId === staffId) {
-        toast("Tài xế và nhân viên giao nhận phải khác nhau.", "bad");
-        return;
-      }
-      if (!d || !drivers.some(x=>x.id===driverId) || !onShift(driverId)) {
-        toast("Tài xế phải có ca lúc nhận và lúc trả xe. Có thể dùng hai ca khác nhau.", "bad");
-        return;
-      }
-      if (conflicting(driverId)) {
-        toast("Tài xế đang thực hiện chuyến khác.", "bad");
-        return;
-      }
-    }
-    const task: Task = {
-      id: makeId("TASK"),
-      bookingId: b.id,
-      staffId,
-      driverId: b.service === "driver" ? driverId : undefined,
-      branchId,
-      status: "assigned",
-    };
-    if (
-      !(await mutate((d) => ({
-        ...d,
-        tasks: [...d.tasks.filter((t) => t.bookingId !== b.id), task],
-        bookings: d.bookings.map((x) =>
-          x.id === b.id ? { ...x, assignedStaffId: staffId, assignedDriverId: task.driverId } : x,
-        ),
-      })))
+  // Danh sách nhân viên của chi nhánh
+  const staff = db.people.filter(
+    (p) =>
+      p.role === "staff" &&
+      p.active &&
+      p.branchId === branchId
+  );
+
+  // Tìm thông tin xe
+  const car = (b: Booking) =>
+    db.vehicles.find((v) => v.id === b.vehicleId);
+
+  // Kiểm tra nhân viên có ca tại giờ nhận xe
+  const onShift = (b: Booking) =>
+    staff.filter((p) =>
+      db.shifts.some(
+        (s) =>
+          s.branchId === branchId &&
+          s.personId === p.id &&
+          Date.parse(s.start) <= Date.parse(b.start) &&
+          Date.parse(b.start) < Date.parse(s.end)
+      )
+    );
+
+  // Danh sách đơn cần điều phối
+  const orders = bookings
+    .filter(
+      (b) =>
+        b.status === "kyc-approved" ||
+        b.status === "rented" ||
+        (
+          b.service === "driver" &&
+          b.status === "deposited"
+        )
     )
-      return;
-    toast("Phân công thành công.");
-    form.reset();
-    setOpen(false);
+    .sort(
+      (a, b) =>
+        Date.parse(a.start) - Date.parse(b.start)
+    );
+
+  // Đơn đang được quản lý lựa chọn
+  const order = orders.find(
+    (o) =>
+      o.id === selected &&
+      o.status !== "rented"
+  );
+
+  // Tìm tài xế đủ điều kiện và không trùng lịch
+  const free = (b: Booking) =>
+    drivers.filter(
+      (d) =>
+        d.active &&
+        d.expiry >= b.end.slice(0, 10) &&
+        d.expiry >= today() &&
+        grades.includes(d.grade) &&
+        (
+          (car(b)?.seats ?? 100) <= 9 ||
+          ["D", "D1", "D2", "E"].includes(d.grade)
+        ) &&
+        !bookings.some(
+          (x) =>
+            x.id !== b.id &&
+            x.assignedDriverId === d.id &&
+            [
+              "deposited",
+              "kyc-approved",
+              "rented",
+            ].includes(x.status) &&
+            (
+              overlaps(
+                b.start,
+                b.end,
+                x.start,
+                x.end
+              ) ||
+              (
+                x.status === "rented" &&
+                Date.parse(x.end) <= Date.now()
+              )
+            )
+        )
+    );
+
+  // Nhân viên phù hợp cho đơn tự lái
+  const availableStaff = (b: Booking) =>
+    onShift(b).filter(
+      (p) =>
+        !bookings.some(
+          (x) =>
+            x.id !== b.id &&
+            x.service === "self" &&
+            x.assignedStaffId === p.id &&
+            [
+              "kyc-approved",
+              "rented",
+            ].includes(x.status) &&
+            overlaps(
+              b.start,
+              b.end,
+              x.start,
+              x.end
+            )
+        )
+    );
+
+    // Tìm ca làm việc tại một thời điểm
+  const shiftAt = (uid: string, time: string) =>
+    db.shifts.find(
+      (s) =>
+        s.branchId === branchId &&
+        s.personId === uid &&
+        Date.parse(s.start) <= Date.parse(time) &&
+        Date.parse(time) < Date.parse(s.end)
+    );
+
+  // Tìm nhân viên có đủ ca nhận và trả xe
+  function staffOptions(b: Booking) {
+    // Giữ nguyên nghiệp vụ đơn tự lái
+    if (b.service === "self") {
+      return opt(availableStaff(b));
+    }
+
+    return staff.flatMap((p) => {
+      const from = shiftAt(p.id, b.start);
+      const to = shiftAt(p.id, b.end);
+
+      if (!from || !to) return [];
+
+      const hours = (
+        s: { start: string; end: string }
+      ) => dt(s.start) + " – " + dt(s.end);
+
+      return [
+        {
+          value: p.id,
+          label:
+            p.name +
+            " · " +
+            hours(from) +
+            (
+              from.id === to.id
+                ? ""
+                : " / " + hours(to)
+            ),
+        },
+      ];
+    });
+  }
+
+  const people = order
+    ? staffOptions(order)
+    : [];
+
+  const withDriver =
+    order?.service === "driver";
+
+  // Danh sách tài xế hợp lệ
+  const choices =
+    order && withDriver
+      ? free(order).map((d) => ({
+          value: d.id,
+          label:
+            d.name +
+            " · " +
+            d.id +
+            " · Hạng " +
+            d.grade,
+        }))
+      : [];
+
+  // Trạng thái phân công
+  function state(b: Booking) {
+    if (b.status === "rented") {
+      return "Đang thuê";
+    }
+
+    if (
+      b.service === "driver" &&
+      !b.assignedDriverId
+    ) {
+      return "Chờ tài xế";
+    }
+
+    if (!b.assignedStaffId) {
+      return "Chờ nhân viên";
+    }
+
+    if (b.status === "deposited") {
+      return "Chờ duyệt KYC";
+    }
+
+    return "Chờ bàn giao";
+  }
+
+  // Lưu dữ liệu
+  async function save(
+    e: FormEvent<HTMLFormElement>
+  ) {
+    e.preventDefault();
+
+    if (!command || saving) return;
+
+    const f = new FormData(e.currentTarget);
+
+    setSaving(true);
+
+    try {
+      // Thêm tài xế mới
+      if (adding) {
+        const ok = await command(
+          "driver-add",
+          {
+            name: str(f, "name"),
+            phone: str(f, "phone"),
+            license: str(f, "license"),
+            grade: str(f, "grade"),
+            expiry: str(f, "expiry"),
+            verified: f.has("verified"),
+          }
+        );
+
+        if (ok) {
+          setAdding(false);
+          toast("Đã thêm tài xế cho chi nhánh.");
+        }
+
+        return;
+      }
+
+      if (!order) return;
+
+      const staffId = str(f, "staffId");
+      const driverId = str(f, "driverId");
+
+      // Kiểm tra nhân viên và tài xế
+      if (
+        !people.some((p) => p.value === staffId) ||
+        (
+          withDriver &&
+          !choices.some(
+            (d) => d.value === driverId
+          )
+        )
+      ) {
+        toast(
+          "Lịch đã thay đổi, hãy chọn lại người phụ trách.",
+          "bad"
+        );
+
+        return;
+      }
+
+      // Gửi cả nhân viên và tài xế xuống Backend
+      const ok = await command(
+        "assignment-save",
+        {
+          bookingId: order.id,
+          staffId,
+          ...(withDriver ? { driverId } : {}),
+        }
+      );
+
+      if (ok) {
+        setSelected("");
+
+        toast(
+          "Đã phân công đơn #" + order.id
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <Panel
-      title={`Danh sách điều phối (${tasks.length})`}
-      subtitle="Chỉ phân công các đơn đã duyệt KYC và nhân sự đúng ca."
+      title={`Điều phối chi nhánh (${orders.length})`}
+      subtitle="Đơn có tài xế cần một nhân viên phụ trách cả giao và nhận xe."
       action={
-        <FormPopup
-          inline
-          open={open}
-          onOpenChange={(v) => {
-            setOpen(v);
-            setHandover("");
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
             setSelected("");
+            setAdding(true);
           }}
-          title="Phân công nhiệm vụ / tài xế"
-          trigger="Phân công mới"
-          disabled={!orders.length}
+        >
+          Thêm tài xế
+        </button>
+      }
+    >
+      {/* Danh sách đơn thuê */}
+      <DataTable
+        unit="đơn"
+        headers={[
+          "Đơn / khách",
+          "Xe",
+          "Nhận → Trả",
+          "Tài xế",
+          "Nhân viên giao nhận",
+          "Trạng thái",
+          "Thao tác",
+        ]}
+        rows={orders.map((b) => [
+          "#" + b.id + " · " + b.name,
+
+          car(b)?.plate || "—",
+
+          dt(b.start) + " → " + dt(b.end),
+
+          b.service === "driver"
+            ? drivers.find(
+                (d) =>
+                  d.id === b.assignedDriverId
+              )?.name || "Chưa phân"
+            : "Tự lái",
+
+          staff.find(
+            (p) =>
+              p.id === b.assignedStaffId
+          )?.name || "Chưa phân",
+
+          state(b),
+
+          b.status === "rented" ? (
+            "Đã giao"
+          ) : (
+            <button
+              key={b.id}
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setSelected(b.id)}
+            >
+              {b.assignedStaffId
+                ? "Đổi phân công"
+                : "Phân công"}
+            </button>
+          ),
+        ])}
+      />
+
+      {/* Popup thêm tài xế */}
+      {adding ? (
+        <Modal
+          key="new"
+          title="Thêm tài xế"
+          onClose={() =>
+            !saving && setAdding(false)
+          }
         >
           <form
-            key={chosen?.id}
-            onChange={(e) => {
-              const x = e.target;
-              if (x instanceof HTMLSelectElement) {
-                if (x.name === "booking") {
-                  setSelected(x.value);
-                  setHandover("");
-                }
-                if (x.name === "staff") setHandover(x.value);
-              }
-            }}
-            onSubmit={submit}
             className="form-grid"
+            onSubmit={save}
           >
+            <Field
+              required
+              name="name"
+              label="Họ tên tài xế"
+              maxLength={100}
+            />
+
+            <Field
+              required
+              name="phone"
+              type="tel"
+              label="Số điện thoại"
+              pattern="0[0-9]{9}"
+              maxLength={10}
+            />
+
+            <Field
+              required
+              name="license"
+              label="Số GPLX"
+              pattern="[a-zA-Z0-9]{6,20}"
+              maxLength={20}
+            />
+
             <Select
-              name="booking"
-              defaultValue={chosen?.id}
-              label="Đơn cần phân công"
-              options={orders.map((b) => ({
-                value: b.id,
-                label:
-                  b.id +
-                  (b.service === "driver" ? " · Có tài xế · " : " · Tự lái · ") +
-                  b.name +
-                  " · " +
-                  db.vehicles.find((v) => v.id === b.vehicleId)?.name,
+              required
+              name="grade"
+              label="Hạng GPLX"
+              placeholder="Chọn hạng"
+              options={grades.map((value) => ({
+                value,
+                label: value,
               }))}
             />
-            {chosen && (
-              <Notice>
-                {new Date(chosen.start).toLocaleString("vi-VN")} → {new Date(chosen.end).toLocaleString("vi-VN")}
-              </Notice>
-            )}
-            <Select
-              defaultValue={chosen?.assignedStaffId}
-              name="staff"
-              label="Nhân viên giao/nhận xe"
-              options={opt(staff)}
+
+            <Field
               required
+              name="expiry"
+              type="date"
+              label="Ngày hết hạn GPLX"
+              min={
+                order &&
+                order.end.slice(0, 10) > today()
+                  ? order.end.slice(0, 10)
+                  : today()
+              }
             />
-            {chosen?.service === "driver" && (
+
+            <label>
+              <input
+                required
+                type="checkbox"
+                name="verified"
+              />{" "}
+              Đã đối chiếu GPLX
+            </label>
+
+            <FormActions
+              label="Lưu tài xế"
+              disabled={saving}
+            />
+          </form>
+        </Modal>
+      ) : order ? (
+        /* Popup phân công */
+        <Modal
+          key={order.id}
+          title={"Phân công đơn #" + order.id}
+          onClose={() =>
+            !saving && setSelected("")
+          }
+        >
+          <form
+            className="form-grid"
+            onSubmit={save}
+          >
+            <Notice>
+              {order.name} · {car(order)?.plate}
+              {" "}· {car(order)?.seats} chỗ
+
+              <br />
+
+              Nhận xe lúc {dt(order.start)}
+
+              <br />
+
+              Trả xe lúc {dt(order.end)}
+            </Notice>
+
+            {/* Chọn tài xế */}
+            {withDriver && (
               <>
-                <Select key={pickupId} required name="driver" label="Tài xế"
-                  defaultValue={drivers.some(d=>d.id===chosen.assignedDriverId)?chosen.assignedDriverId:""}
-                  options={[{value:"",label:"Chọn tài xế"},...drivers.map(d=>({value:d.id,label:d.name+" · "+d.licenseClass}))]}/>
-                <Notice>{drivers.length?"Cần ca lúc nhận và trả xe. Tài xế được giữ lịch cả chuyến.":
-                "Chưa có tài xế khác đủ hạng GPLX. Đổi người giao xe hoặc thêm tài xế."}</Notice>
-                <button type="button" className="btn btn-secondary" onClick={()=>{setOpen(false);setAdding(true)}}>
+                {choices.length ? (
+                  <Select
+                    required
+                    name="driverId"
+                    label="Tài xế"
+                    placeholder="Chọn tài xế"
+                    defaultValue={
+                      choices.some(
+                        (d) =>
+                          d.value ===
+                          order.assignedDriverId
+                      )
+                        ? order.assignedDriverId
+                        : ""
+                    }
+                    options={choices}
+                  />
+                ) : (
+                  <Notice type="warning">
+                    Chưa có tài xế phù hợp.
+                  </Notice>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={saving}
+                  onClick={() => setAdding(true)}
+                >
                   Thêm tài xế
                 </button>
               </>
             )}
-            <FormActions label="Xác nhận phân công" />
+
+            {/* Chọn nhân viên giao nhận */}
+            {people.length ? (
+              <Select
+                required
+                name="staffId"
+                label="Nhân viên giao và nhận xe"
+                placeholder="Chọn nhân viên"
+                options={people}
+                defaultValue={
+                  people.some(
+                    (p) =>
+                      p.value ===
+                      order.assignedStaffId
+                  )
+                    ? order.assignedStaffId
+                    : ""
+                }
+              />
+            ) : (
+              <Notice type="warning">
+                {withDriver
+                  ? "Chưa có ai đủ ca ở cả hai giờ hẹn."
+                  : "Chưa có nhân viên rảnh vào giờ nhận xe."}
+              </Notice>
+            )}
+
+            {/* Mở trang phân ca */}
+            <a
+              href="/manager/nhan-vien"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Xem và xếp ca nhân viên
+            </a>
+
+            <FormActions
+              label="Xác nhận phân công"
+              disabled={
+                saving ||
+                !people.length ||
+                (withDriver && !choices.length)
+              }
+            />
           </form>
-          <Notice type="warning">Kiểm tra nhân sự trong ca, không trùng chuyến và tài xế có GPLX phù hợp.</Notice>
-        </FormPopup>
-      }
-    >
-      <FormPopup inline open={adding} onOpenChange={setAdding} trigger="Thêm tài xế" title="Thêm tài xế tại chi nhánh">
-        {!candidates.length?<Notice>Không còn nhân viên chưa có GPLX. Nhờ admin tạo tài khoản nhân viên thuộc chi nhánh này nếu cần thêm người.</Notice>:
-        <form className="form-grid" onSubmit={async e=>{
-          e.preventDefault();
-          const f=new FormData(e.currentTarget);
-          if(await command?.("driver-add",{personId:str(f,"personId"),grade:str(f,"grade"),verified:f.has("verified")})){
-            setAdding(false);toast("Đã thêm tài xế. Hãy kiểm tra ca nhận và trả xe.");
-          }
-        }}>
-          <Select required name="personId" label="Nhân viên" options={opt(candidates)}/>
-          <Select required name="grade" label="Hạng GPLX" options={["","B","B1","B2","C","C1","D","D1","D2","E"].map(value=>({value,label:value||"Chọn hạng"}))}/>
-          <label><input type="checkbox" name="verified" required/> Đã đối chiếu GPLX và thời hạn.</label>
-          <FormActions label="Thêm tài xế"/>
-        </form>}
-      </FormPopup>
-      <DataTable
-        unit="nhiệm vụ"
-        headers={["Đơn", "Khách hàng", "Xe", "Nhân viên giao/nhận", "Tài xế"]}
-        rows={tasks.map((t) => {
-          const bk = db.bookings.find((b) => b.id === t.bookingId);
-          const car = db.vehicles.find((v) => v.id === bk?.vehicleId);
-          return [
-            <b key={t.id}>#{t.bookingId}</b>,
-            bk?.name || "—",
-            car ? `${car.name} (${car.plate})` : "—",
-            db.people.find((p) => p.id === t.staffId)?.name || "—",
-            db.people.find((p) => p.id === t.driverId)?.name || "Không có",
-          ];
-        })}
-      />
+        </Modal>
+      ) : null}
     </Panel>
   );
 }

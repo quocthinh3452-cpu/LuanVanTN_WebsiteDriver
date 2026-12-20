@@ -13,7 +13,7 @@ public final class RentalDocuments {
             Điều khoản · Mẫu mặc định
             1. Tiền cọc được trừ vào tổng tiền thuê. Khách chủ động hủy sau khi đặt cọc sẽ mất toàn bộ tiền cọc.
             2. Khách cung cấp giấy tờ hợp lệ để xác minh trước khi nhận xe. Hai bên kiểm tra tình trạng, số km và nhiên liệu khi giao và trả xe.
-            3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh. Phạt nguội phát sinh trong thời gian thuê được đối chiếu riêng theo chứng từ.
+            3. Khách trả xe đúng hạn. Phí trễ giờ, vượt km, hư hỏng và khoản hoàn nếu có được đối chiếu khi trả xe theo quy định chi nhánh.
             """.strip();
     }
     public static String preview(JdbcTemplate db,long id,String phone) {

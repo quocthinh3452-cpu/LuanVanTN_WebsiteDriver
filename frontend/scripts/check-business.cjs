@@ -60,7 +60,7 @@ console.log("PASS — 41 chức năng + 8 màn hình bổ trợ");
 console.log("PASS — Kiểm tra trùng lịch, giữ chỗ, voucher, bảo trì, phí thuê, phụ phí");
 
 const { earned, netRental } = require("../src/lib/rules.ts");
-const paid = { paidDeposit: 204000, paidBalance: 476000, paidExtra: 500000, paidRefund: 680000, paidFine: 900000 };
+const paid = { paidDeposit: 204000, paidBalance: 476000, paidExtra: 500000, paidRefund: 680000 };
 assert.equal(netRental(paid), 500000);
 assert.equal(earned({ ...paid, status: "completed" }), 500000);
 assert.equal(earned({ ...paid, status: "rented" }), 0);
@@ -98,4 +98,4 @@ const workbook = excel([
 const document = word("Hợp đồng\nXe <A> & B");
 assert.ok(strFromU8(unzipSync(document)["word/document.xml"]).includes("Xe &lt;A&gt; &amp; B"));
 assert.ok(strFromU8(unzipSync(workbook)["xl/worksheets/sheet1.xml"]).includes("<v>500000</v>"));
-console.log("PASS — Thu ròng, tiền cọc, hoàn tiền, phạt thu hộ, dịch vụ, trần voucher và tệp Office");
+console.log("PASS — Thu ròng, tiền cọc, hoàn tiền, dịch vụ, trần voucher và tệp Office");

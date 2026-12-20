@@ -41,14 +41,21 @@ function formatDateTime(value?: string): string {
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString("vi-VN");
 }
 
+function generateTempPassword(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export function StaffAccounts() {
-  const { db, mutate, toast } = useScope("admin");
+  const { db, mutate, toast, command } = useScope("admin");
   const { authHeader } = useStore();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Person | null>(null);
   const [lockingTarget, setLockingTarget] = useState<Person | null>(null);
   const [unlockingTarget, setUnlockingTarget] = useState<StaffPerson | null>(null);
+  const [resetTarget, setResetTarget] = useState<Person | null>(null);
   const [revealed, setRevealed] = useState<{ name: string; password: string } | null>(null);
   const [revealBusy, setRevealBusy] = useState(false);
 
@@ -92,9 +99,7 @@ export function StaffAccounts() {
       toast("Số điện thoại đã tồn tại.", "bad");
       return;
     }
-    const password = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) =>
-        x.toString(16).padStart(2, "0"),
-      ).join(""),
+    const password = generateTempPassword(),
       person: Person = {
         id: makeId("ACC"),
         name,
@@ -111,6 +116,16 @@ export function StaffAccounts() {
     await inform("MẬT KHẨU TẠM CỦA " + name + ": " + password + "\nGửi riêng cho nhân sự và yêu cầu đổi mật khẩu.");
     form.reset();
     setCreateOpen(false);
+  }
+
+  async function confirmResetPassword() {
+    if (!resetTarget || !command) return;
+    const password = generateTempPassword();
+    const ok = await command("employee-reset-password", { id: resetTarget.id, password });
+    if (!ok) return;
+    setResetTarget(null);
+    toast(`Đã cấp lại mật khẩu tạm cho ${resetTarget.name}.`);
+    setRevealed({ name: resetTarget.name, password });
   }
 
   async function confirmLock(e: FormEvent<HTMLFormElement>) {
@@ -178,7 +193,7 @@ export function StaffAccounts() {
     <>
       <Panel
         title={`Tài khoản nội bộ đang hoạt động (${activeStaff.length})`}
-        subtitle="Admin chỉ xem được mật khẩu cấp ban đầu nếu nhân sự chưa đổi. Mật khẩu cá nhân không thể xem lại."
+        subtitle="Admin có thể xem mật khẩu cấp ban đầu (nếu chưa đổi) hoặc cấp lại mật khẩu tạm mới."
         action={
           <FormPopup
             inline
@@ -189,7 +204,10 @@ export function StaffAccounts() {
           >
             <form onSubmit={submit} className="form-grid">
               <Field name="name" label="Họ và tên" required />
-              <Field name="licenseClass" label="Hạng GPLX đã xác minh (nếu là tài xế)" />
+              <Field
+  name="licenseClass"
+  label="Hạng GPLX cá nhân (nếu có)"
+/>
               <Field name="phone" label="Số điện thoại" required />
               <Select
                 name="role"
@@ -225,6 +243,11 @@ export function StaffAccounts() {
                   disabled={revealBusy}
                   onClick={() => reveal(p)}
                 />
+              )}
+              {p.role !== "admin" && (
+                <Button secondary onClick={() => setResetTarget(p)}>
+                  Cấp lại MK
+                </Button>
               )}
               <ActionIcon
                 action="edit"
@@ -281,12 +304,31 @@ export function StaffAccounts() {
       </Panel>
 
       {revealed && (
-        <Modal title={"Mật khẩu cấp ban đầu: " + revealed.name} onClose={() => setRevealed(null)}>
+        <Modal title={"Mật khẩu tạm: " + revealed.name} onClose={() => setRevealed(null)}>
           <p>
             <code>{revealed.password}</code>
           </p>
-          <Notice type="warning">Chỉ gửi riêng cho nhân sự, không chia sẻ công khai.</Notice>
+          <Notice type="warning">Chỉ gửi riêng cho nhân sự và yêu cầu đổi mật khẩu sau khi đăng nhập.</Notice>
           <Button onClick={() => setRevealed(null)}>Đóng</Button>
+        </Modal>
+      )}
+
+      {resetTarget && (
+        <Modal title={"Cấp lại mật khẩu: " + resetTarget.name} onClose={() => setResetTarget(null)}>
+          <div className="form-grid">
+            <Notice type="warning">
+              Hệ thống sẽ tạo mật khẩu tạm mới cho <b>{resetTarget.phone}</b> ({roleLabel(resetTarget.role)}). Mật
+              khẩu cũ sẽ không còn hiệu lực.
+            </Notice>
+            <div className="row-actions">
+              <Button type="button" secondary onClick={() => setResetTarget(null)}>
+                Hủy
+              </Button>
+              <Button type="button" onClick={confirmResetPassword}>
+                Xác nhận cấp lại
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
 

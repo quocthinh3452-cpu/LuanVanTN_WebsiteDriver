@@ -1,5 +1,5 @@
 import {apiFetch} from "./api";
-export type MediaKind="vehicle"|"banner"|"kyc"|"review"|"condition"|"fine"|"blacklist";
+export type MediaKind="vehicle"|"banner"|"kyc"|"review"|"condition"|"blacklist";
 export async function uploadImage(auth:string|null,file:File,kind:MediaKind):Promise<string>{
  if(!auth)throw Error("Vui lòng đăng nhập để tải ảnh.");
  if(!["image/jpeg","image/png"].includes(file.type)||!file.size||file.size>5*1024*1024)throw Error("Chỉ nhận JPG/PNG tối đa 5MB.");

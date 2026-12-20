@@ -25,8 +25,6 @@ Luồng gọi: `api/{role}` → `application/usecase` → `application/port` ←
 | Customer | `POST /api/customer/bookings/holds` | Giữ xe 10 phút theo cấu hình, transaction + khóa xe |
 | Staff | `GET /api/staff/kyc/pending?branchId=1` | KYC khách có đơn tại chi nhánh được phân công |
 | Staff | `POST /api/staff/kyc/{customerId}/approve?branchId=1` | Duyệt KYC đủ CCCD/GPLX/hình ảnh |
-| Manager | `GET /api/manager/fines?branchId=1` | Xem phạt nguội thuộc chi nhánh |
-| Manager | `POST /api/manager/fines` | Ghi nhận khoản phạt đã xác minh (không gửi SMS giả) |
 | Admin | `GET /api/admin/branches` | Xem toàn bộ chi nhánh |
 | Admin | `POST /api/admin/branches` | Tạo chi nhánh |
 | Admin | `POST /api/admin/employees` | Tạo Staff hoặc Manager và phân công chi nhánh |
@@ -69,8 +67,7 @@ Xem `api-test.http` (sửa số điện thoại, mật khẩu, mã chi nhánh th
 - Project hiện dùng **HTTP Basic + BCrypt + role-based access** để dễ thử nghiệm 4 vai trò. Chỉ dùng HTTPS và hạn chế trong môi trường phát triển. Để tích hợp Next.js production nên thay bằng JWT/BFF hoặc session cookie an toàn, cơ chế CSRF tương ứng.
 - API Staff/Manager còn kiểm tra nhân viên có trong `nhan_su_chi_nhanh` (chỉ xác thực vai trò là **chưa đủ**).
 - Khi giữ xe, transaction khóa dòng `xe` để tránh giữ trùng; kiểm tra lịch bảo dưỡng và thời gian đệm. Một khách giữ chỗ chưa đồng nghĩa đã thanh toán.
-- Sau Check-out: đơn `hoan_thanh`, hậu kiểm phạt nguội ở `don_thue.trang_thai_ra_soat_phat_nguoi`, khoản tiền đã xác minh ở `phi_phat_sinh`.
-- API phạt nguội chỉ **ghi nhận dữ liệu do Manager khai đã kiểm tra**; chưa thể tự xác minh vi phạm qua hệ thống CSGT, chưa gửi SMS tự động.
+- Sau Check-out: đơn chuyển thẳng sang `hoan_thanh`; phụ phí phát sinh khi trả xe (nếu có) được lưu ở `phi_phat_sinh`.
 - Không cho phép tự đăng ký Staff/Manager/Admin qua endpoint công khai.
 - Cấu trúc SQL có 21 bảng; chỉ map/truy vấn những bảng cần cho API đang triển khai.
 
@@ -79,7 +76,7 @@ Xem `api-test.http` (sửa số điện thoại, mật khẩu, mã chi nhánh th
 Thêm `application/usecase` khi xuất hiện nghiệp vụ mới, khai báo `application/port` nếu cần giao tiếp ngoài, tạo `infrastructure/persistence` adapter và Controller theo role. Ví dụ:
 - Customer: đặt xe, dịch vụ, voucher, giỏ xe, đánh giá.
 - Staff: tạo đơn trực tiếp tại quầy, duyệt KYC, giao/nhận xe.
-- Manager: duyệt hóa đơn, hậu kiểm, SMS qua Port/Adapter, blacklist chi nhánh.
+- Manager: duyệt hóa đơn, SMS qua Port/Adapter, blacklist chi nhánh.
 - Admin: danh mục, quản lý tài khoản, bảng giá, cấu hình hệ thống.
 
 Không chuyển `domain` hoặc `application` sang phụ thuộc trực tiếp Spring/JDBC. Không chia DB theo role.

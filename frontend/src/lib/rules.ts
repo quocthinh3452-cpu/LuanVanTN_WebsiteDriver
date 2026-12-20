@@ -7,7 +7,7 @@ export const dt = (iso: string) =>
         month: "2-digit",
         year: "numeric",
         hour: "2-digit",
-        minute: "2-digit",
+        minute: "2-digit",  
       })
     : "—";
 export const dateOnly = (iso: string) => (iso ? new Date(iso).toLocaleDateString("vi-VN") : "—");

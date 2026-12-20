@@ -12,7 +12,6 @@ import {
   Notice,
   DataTable,
   BookingBadge,
-  Pill,
   ActionIcon,
   Modal,
 } from "../shared/UI";
@@ -163,7 +162,6 @@ export function History() {
               const mappedStatus = statusMap[r.status] || "holding";
               const total = Number(r.total || 0);
               const deposit = Number(r.deposit || 0);
-              const fineState = r.fineReviewStatus || oldBooking?.fineReview?.state || "chua_ra_soat";
 
               return {
                 ...oldBooking,
@@ -205,25 +203,6 @@ export function History() {
                     ? Math.max(0, Number(r.paidDeposit || 0) - Number(r.paidRefund || 0))
                     : oldBooking?.forfeitedDeposit,
                 reviewId: r.rating != null ? `RV-${bookingId}` : oldBooking?.reviewId,
-                fineReview:
-                  mappedStatus === "completed"
-                    ? {
-                        state: fineState,
-                        note:
-                          r.fineReviewNote ||
-                          oldBooking?.fineReview?.note ||
-                          (fineState === "ket_thuc_theo_doi"
-                            ? "Chi nhánh đã kết thúc theo dõi hậu kiểm phạt nguội."
-                            : "Đơn đã hoàn thành; chi nhánh đang theo dõi hậu kiểm phạt nguội."),
-                        staffCheckoutAt: oldBooking?.fineReview?.staffCheckoutAt || nowValue(),
-                        startedAt: r.fineReviewStartedAt
-                          ? new Date(r.fineReviewStartedAt).toISOString()
-                          : oldBooking?.fineReview?.startedAt || nowValue(),
-                        resolvedAt: r.fineReviewResolvedAt
-                          ? new Date(r.fineReviewResolvedAt).toISOString()
-                          : undefined,
-                      }
-                    : oldBooking?.fineReview,
               };
             });
 
@@ -577,16 +556,6 @@ export function History() {
                       Date.parse(kyc.expiresAt + "T23:59:59") < Date.parse(b.end)) && (
                       <Button onClick={() => router.push("/customer/ho-so-kyc")}>Xác thực KYC</Button>
                     )}
-                  {b.status === "completed" && b.fineReview?.state === "dang_theo_doi" && (
-                    <Pill tone="orange">Hậu kiểm đang theo dõi</Pill>
-                  )}
-                  {b.status === "completed" && b.fineReview?.state === "phat_hien_vi_pham" && (
-                    <Pill tone="orange">Phát hiện phạt nguội</Pill>
-                  )}
-                  {b.status === "completed" &&
-                    ["ket_thuc_theo_doi", "da_xu_ly"].includes(b.fineReview?.state || "") && (
-                      <Pill tone="green">Đã kết thúc hậu kiểm</Pill>
-                    )}
                   {b.status === "holding" && (
                     <ActionIcon
                       action="check"
@@ -736,7 +705,6 @@ function TripDetails({ b, close }: { b: Booking; close: () => void }) {
     "Hoàn: " + money(b.paidRefund ?? 0),
     ...(b.invoiceNo ? ["Tổng hóa đơn: " + money(b.invoiceTotal ?? b.total)] : []),
     "Thực thu: " + money(netRental(b)),
-    "Chưa gồm phạt nguội sau chuyến.",
   ];
   function card(x: Review, title: string) {
     return (

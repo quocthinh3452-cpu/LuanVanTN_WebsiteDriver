@@ -29,7 +29,6 @@ export function Settings() {
         ...d,
         settings: {
           depositPercent: num(f, "deposit"),
-          fineDays: num(f, "fineDays"),
           holdMinutes: hold,
           cleaningBufferMinutes: buffer,
           kmPerDay: km,
@@ -84,15 +83,6 @@ export function Settings() {
                 required
               />
               <Field
-                name="fineDays"
-                label="Thời hạn hậu kiểm (ngày)"
-                type="number"
-                min={1}
-                max={90}
-                defaultValue={db.settings.fineDays ?? 15}
-                required
-              />
-              <Field
                 name="km"
                 label="Kilomet tiêu chuẩn/ngày"
                 type="number"
@@ -135,10 +125,6 @@ export function Settings() {
           <div>
             <span>Tỷ lệ đặt cọc</span>
             <b>{db.settings.depositPercent ?? 30}%</b>
-          </div>
-          <div>
-            <span>Thời hạn hậu kiểm phạt nguội</span>
-            <b>{db.settings.fineDays ?? 15} ngày</b>
           </div>
           <div>
             <span>Kilomet tiêu chuẩn/ngày</span>
