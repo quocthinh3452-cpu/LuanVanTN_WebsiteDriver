@@ -12,7 +12,9 @@ public class PublicChatController {
         this.chatService = chatService;
     }
 
-    public record PublicChatRequest(String message) {}
+    public record PublicChatRequest(String message, java.util.List<GeminiChatService.ChatTurn> history) {
+        public PublicChatRequest(String message) { this(message,java.util.List.of()); }
+    }
 
     @GetMapping("/config")
     public GeminiChatService.ChatConfig config() {
@@ -21,6 +23,7 @@ public class PublicChatController {
 
     @PostMapping
     public GeminiChatService.ChatReply chat(@RequestBody PublicChatRequest req,jakarta.servlet.http.HttpServletRequest http) {
-        return chatService.replyForGuest(req == null ? "" : req.message(),http.getRemoteAddr());
+        return chatService.replyForGuest(req == null ? "" : req.message(),http.getRemoteAddr(),
+                req == null ? java.util.List.of() : req.history());
     }
 }

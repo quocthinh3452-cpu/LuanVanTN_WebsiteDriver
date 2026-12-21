@@ -14,14 +14,15 @@ type ChatMessage = {
 
 const LOGGED_IN_SUGGESTIONS = [
   "Kiểm tra trạng thái hồ sơ KYC và đơn thuê gần nhất của tôi",
-  "Tư vấn chọn xe 7 chỗ phù hợp đi gia đình 3 ngày và mã voucher tốt nhất",
+  "Gia đình 6 người đi 3 ngày thì chọn xe nào?",
+  "Bên mình có mã khuyến mãi nào không?",
   "Tính dự kiến tiền cọc và quy định hủy đơn thuê xe",
   "Chi nhánh nào đang có xe sẵn sàng giá dưới 1 triệu/ngày?",
 ];
 
 export function Chat() {
   const { session, authHeader } = useStore();
-  const isLoggedIn = Boolean(session && authHeader);
+  const isLoggedIn = session?.role === "customer" && !!authHeader;
   const active = useRef<AbortController | null>(null);
   const last = useRef({ question: "", at: 0 });
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -30,9 +31,10 @@ export function Chat() {
     who: "bot",
     message: loggedIn
       ? "Xin chào! Mình là trợ lý AI Gemini của TN DRIVE. Mình có thể tư vấn chuyên sâu dòng xe, kiểm tra trạng thái KYC, đơn thuê và ưu đãi phù hợp cho tài khoản của bạn."
-      : "Xin chào! Bạn đang ở chế độ Khách vãng lai. Mình có thể hỗ trợ các câu hỏi cơ bản về bảng giá xe, chi nhánh và thủ tục. Đăng nhập để mở khóa tư vấn chuyên sâu cùng Gemini AI.",
+      : "Chào bạn! Bạn có thể hỏi không dấu, chẳng hạn “co ma giam gia thue xe ko” hoặc “xe 7 cho duoi 1 trieu”. Đăng nhập để xem đơn riêng và được tư vấn chuyên sâu.",
   });
 
+  const [quota, setQuota] = useState<{ left: number; limit: number } | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [guestTopics, setGuestTopics] = useState<string[]>([
@@ -44,6 +46,7 @@ export function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isLoggedIn)]);
 
   useEffect(() => {
+    setQuota(null);
     setMessages([welcomeMessage(isLoggedIn)]);
     setText("");
     setSending(false);
@@ -71,7 +74,8 @@ export function Chat() {
   async function send(q = text) {
     const query = q.trim();
     if (!query || sending || active.current) return;
-    const key = query.toLowerCase().replace(/\s+/g, " ");
+    const key = query.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d")
+      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const now = Date.now();
     function hint(message: string) {
       setMessages((prev) =>
@@ -105,17 +109,20 @@ export function Chat() {
           text: m.message,
         }));
       const member = isLoggedIn && authHeader;
-      const res = await apiFetch<{ reply: string; requireLogin?: boolean }>(
+      const res = await apiFetch<{ reply: string; requireLogin?: boolean; remaining?: number; dailyLimit?: number }>(
         member ? "/api/customer/chat" : "/api/public/chat",
         {
           method: "POST",
           ...(member ? { authHeader: member } : {}),
           signal: controller.signal,
-          body: JSON.stringify(member ? { message: query, history } : { message: query }),
+          body: JSON.stringify({ message: query, history: member ? history : history.filter(t => t.role === "user").slice(-1) }),
         },
       );
       if (active.current !== controller) return;
       if (typeof res?.reply !== "string" || !res.reply.trim()) throw new Error();
+      if (typeof res.remaining === "number" && typeof res.dailyLimit === "number") {
+        setQuota({ left: res.remaining, limit: res.dailyLimit });
+      }
       setMessages((prev) => [
         ...prev,
         { who: "bot", message: res.reply.trim(), requireLogin: res.requireLogin },
@@ -138,7 +145,9 @@ export function Chat() {
     }
   }
 
-  const suggestions = isLoggedIn ? LOGGED_IN_SUGGESTIONS : guestTopics;
+  const suggestions = isLoggedIn ? LOGGED_IN_SUGGESTIONS : [...new Set([
+    ...guestTopics, "Có mã khuyến mãi nào không?", "Xe 7 chỗ dưới 1 triệu một ngày",
+  ])];
 
   return (
     <div className="container public-page">
@@ -222,6 +231,12 @@ export function Chat() {
             )}
             <div ref={bottomRef} />
           </div>
+          {quota && (
+            <p role="status" style={{ fontSize: 13, padding: "10px 16px 0" }}>
+              Hôm nay còn <b>{quota.left}/{quota.limit}</b> lượt {isLoggedIn ? "tư vấn chuyên sâu" : "hỏi cơ bản"}.
+              {" "}Lượt mới từ 0 giờ Việt Nam.
+            </p>
+          )}
           <form
             className="chat-input"
             onSubmit={(e) => {
@@ -237,8 +252,8 @@ export function Chat() {
               disabled={sending}
               placeholder={
                 isLoggedIn
-                  ? "Hỏi Gemini về xe trống, hồ sơ KYC, đơn thuê, voucher..."
-                  : "Chọn câu hỏi cơ bản bên phải hoặc hỏi về giá xe, chi nhánh..."
+                  ? "Hỏi về giá xe, hồ sơ, đơn thuê hoặc mã giảm giá…"
+                  : "Hỏi có dấu hoặc không dấu, ví dụ “ma khuyen mai”…"
               }
             />
             <button aria-label="Gửi câu hỏi" className="btn" type="submit" disabled={sending || !text.trim()}>
