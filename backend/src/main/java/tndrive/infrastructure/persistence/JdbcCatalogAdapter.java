@@ -86,25 +86,12 @@ public final class JdbcCatalogAdapter implements CatalogPort {
               AND cn.trang_thai = 'hoat_dong'
               AND x.trang_thai <> 'ngung_hoat_dong'
               AND (x.trang_thai <> 'can_ve_sinh' OR ? >= ?)
-              AND (
-                    x.trang_thai <> 'bao_duong'
-                    OR (
-                         EXISTS (
-                           SELECT 1 FROM lich_bao_duong lb
-                           WHERE lb.ma_xe = x.ma_xe AND lb.trang_thai = 'du_kien'
-                         )
-                         AND NOT EXISTS (
-                           SELECT 1 FROM lich_bao_duong lb2
-                           WHERE lb2.ma_xe = x.ma_xe AND lb2.trang_thai = 'dang_lam'
-                         )
-                       )
-                  )
+              AND x.trang_thai <> 'bao_duong'
               AND NOT EXISTS (
                     SELECT 1 FROM lich_bao_duong l
                     WHERE l.ma_xe = x.ma_xe
-                      AND l.trang_thai IN ('du_kien', 'dang_lam')
-                      AND l.bat_dau < ?
-                      AND l.ket_thuc > ?
+                      AND (l.trang_thai = 'dang_lam'
+                           OR (l.trang_thai = 'du_kien' AND l.bat_dau < ? AND l.ket_thuc > ?))
                   )
               AND NOT EXISTS (
                     SELECT 1 FROM don_thue d

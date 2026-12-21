@@ -1,4 +1,6 @@
 "use client";
+import { bookingWindow } from "@/lib/bookingWindow";
+import { useBookingWindow } from "./useBookingWindow";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useMemo, type FormEvent } from "react";
@@ -50,6 +52,7 @@ export function PublicHome() {
     [formError, setFormError] = useState(""),
     [copiedCode, setCopiedCode] = useState("");
 
+  const windowInfo = useBookingWindow(db.settings, branch, serviceMode, start, end);
   const banner = db.banner;
   const activeBranches = useMemo(() => db.branches.filter((b) => b.active), [db.branches]);
   const readyVehicles = useMemo(() => (publicVehicles || []).filter((v) => v.status === "ready"), [publicVehicles]);
@@ -98,7 +101,7 @@ export function PublicHome() {
     const hasEnd = Boolean(end.trim());
 
     if (!hasStart && !hasEnd) {
-      router.push(`/customer/tim-xe?branch=${encodeURIComponent(branch)}`);
+      router.push(`/customer/tim-xe?service=${serviceMode}&branch=${encodeURIComponent(branch)}`);
       return;
     }
 
@@ -107,15 +110,14 @@ export function PublicHome() {
       return;
     }
 
-    const s = start.length >= 16 ? new Date(`${start.slice(0, 16)}:00+07:00`).getTime() : NaN;
-    const en = end.length >= 16 ? new Date(`${end.slice(0, 16)}:00+07:00`).getTime() : NaN;
-    if (!Number.isFinite(s) || !Number.isFinite(en) || s <= Date.now() || en <= s) {
-      setFormError("Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.");
+    const problem = bookingWindow(db.settings, branch, serviceMode, start, end).error;
+    if (problem) {
+      setFormError(problem);
       return;
     }
 
     router.push(
-      `/customer/tim-xe?branch=${encodeURIComponent(branch)}&start=${encodeURIComponent(start.slice(0, 16))}&end=${encodeURIComponent(end.slice(0, 16))}`,
+      `/customer/tim-xe?service=${serviceMode}&branch=${encodeURIComponent(branch)}&start=${encodeURIComponent(start.slice(0, 16))}&end=${encodeURIComponent(end.slice(0, 16))}`,
     );
   }
 
@@ -156,23 +158,23 @@ export function PublicHome() {
             <button
               type="button"
               className={`tnd-tab ${serviceMode === "self" ? "active" : ""}`}
-              onClick={() => setServiceMode("self")}
+              onClick={() => { setServiceMode("self"); setFormError(""); }}
             >
               <CarFront size={18} />
               <div>
                 <b>Tự lái</b>
-                <span>Thuê ngày linh hoạt</span>
+                <span>Đặt trước {db.settings.selfLeadHours ?? 2} giờ</span>
               </div>
             </button>
             <button
               type="button"
               className={`tnd-tab ${serviceMode === "driver" ? "active" : ""}`}
-              onClick={() => setServiceMode("driver")}
+              onClick={() => { setServiceMode("driver"); setFormError(""); }}
             >
               <UserCheck size={18} />
               <div>
                 <b>Có tài xế</b>
-                <span>Đưa đón tận nơi</span>
+                <span>Đặt trước {db.settings.driverLeadHours ?? 4} giờ</span>
               </div>
             </button>
           </div>
@@ -207,7 +209,7 @@ export function PublicHome() {
               <div className="tnd-cell-label">
                 <Calendar size={16} /> Thời gian nhận xe
               </div>
-              <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+              <input type="datetime-local" min={windowInfo.minStart} value={start} onChange={(e) => setStart(e.target.value)} />
             </div>
 
             <div className="tnd-search-divider" />
@@ -216,13 +218,14 @@ export function PublicHome() {
               <div className="tnd-cell-label">
                 <Calendar size={16} /> Thời gian trả xe
               </div>
-              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+              <input type="datetime-local" min={windowInfo.minEnd} value={end} onChange={(e) => setEnd(e.target.value)} />
             </div>
 
             <button className="tnd-search-submit" type="submit">
               <Search size={18} /> Tìm Xe
             </button>
           </form>
+          <small style={{ display: "block", marginTop: 8 }}>{windowInfo.hint}</small>
           {formError && (
             <div style={{ marginTop: 12 }}>
               <Notice type="error">{formError}</Notice>
@@ -287,12 +290,12 @@ export function PublicHome() {
                   <VehicleCard
                     key={v.id}
                     vehicle={v}
-                    onPick={(id) => router.push(`/customer/chi-tiet-xe?xe=${encodeURIComponent(id)}`)}
+                    onPick={(id) => router.push(`/customer/chi-tiet-xe?xe=${encodeURIComponent(id)}&service=${serviceMode}`)}
                   />
                 ))}
               </div>
               <div className="tnd-center-cta">
-                <Link href="/customer/tim-xe" className="btn">
+                <Link href={`/customer/tim-xe?service=${serviceMode}`} className="btn">
                   Xem tất cả {readyVehicles.length} xe sẵn sàng <ArrowRight size={17} />
                 </Link>
               </div>
@@ -462,7 +465,7 @@ export function PublicHome() {
               <div className="tnd-service-body right">
                 <h3>Tài xế của bạn đã đến!</h3>
                 <p>Chuyến đi thêm thư thái cùng đội ngũ tài xế chuyên nghiệp trên TN DRIVE.</p>
-                <Link href="/customer/dat-xe" className="tnd-service-btn">
+                <Link href="/customer/dat-xe?service=driver" className="tnd-service-btn">
                   Thuê xe có tài xế
                 </Link>
               </div>

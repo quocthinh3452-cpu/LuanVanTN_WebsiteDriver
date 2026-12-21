@@ -121,14 +121,16 @@ export function checkoutCost(
   damage: boolean,
   damageId?: string,
 ) {
-  const init = booking.checkin?.km || 0;
-  const travelled = Math.max(0, newKm - init);
+  const init = booking.checkin?.km;
+  const travelled = init == null ? 0 : Math.max(0, newKm - init);
   const maxKm = days(booking.start, booking.end) * db.settings.kmPerDay;
   const car = db.vehicles.find((v) => v.id === booking.vehicleId);
-  const rules = db.fees.filter((f) => f.branchId === car?.branchId && f.active);
-  const getRule = (kind: FeeRule["kind"], fallback: number) =>
-    rules.find((x) => x.kind === kind && (kind !== "damage" || !damageId || x.id === damageId))?.amount ??
-    (damageId === undefined ? fallback : 0);
+  const branchId = booking.branchId || car?.branchId;
+  const rules = db.fees.filter((f) => f.branchId === branchId && f.active);
+  const getRule = (kind: FeeRule["kind"]) =>
+    rules.find((x) => x.kind === kind && (kind !== "damage" || x.id === damageId))?.amount ?? 0;
+  const lateRate = getRule("late");
+  const kmRate = getRule("km");
   const lateHours = Math.max(
     0,
     Math.ceil((new Date(returnedAt).getTime() - new Date(booking.end).getTime()) / 3600000),
@@ -137,10 +139,10 @@ export function checkoutCost(
     0,
     Math.floor((new Date(booking.end).getTime() - new Date(returnedAt).getTime()) / 3600000),
   );
-  const lateFee = lateHours * getRule("late", 100000);
+  const lateFee = lateHours * lateRate;
   const excessKm = Math.max(0, travelled - maxKm);
-  const kmFee = excessKm * getRule("km", 4000);
-  const damageFee = damage ? getRule("damage", 500000) : 0;
+  const kmFee = excessKm * kmRate;
+  const damageFee = damage ? getRule("damage") : 0;
   const refund =
     earlyHours > db.settings.refundEarlyHours
       ? Math.min(booking.total, earlyHours * db.settings.earlyRefundPerHour)

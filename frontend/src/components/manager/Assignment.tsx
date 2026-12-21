@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import type { Booking } from "@/lib/types";
-import { dt, overlaps } from "@/lib/rules";
-import { useScope, str, opt } from "../shared/helpers";
+import { localMinute, showTime as dt, stamp } from "@/lib/shiftAttendance";
+import { useScope, str } from "../shared/helpers";
 import {
   Panel,
   Field,
@@ -19,10 +19,17 @@ const grades = [
   "D", "D1", "D2", "E"
 ];
 
-const today = () =>
-  new Date().toLocaleDateString("sv-SE", {
-    timeZone: "Asia/Ho_Chi_Minh",
-  });
+// Đồng bộ với HANDOVER_MINUTES trong OperationsCommands.java.
+const HANDOVER_MINUTES = 30;
+const HANDOVER_MS = HANDOVER_MINUTES * 60_000;
+const today = () => localMinute(Date.now()).slice(0, 10);
+const bookingCode = (id: string) => "#" + id.replace(/^o(?=[0-9]+$)/, "");
+
+function appointments(b: Booking) {
+  const pickup = { task: "giao xe", time: b.start };
+  const dropoff = { task: "thu xe", time: b.end };
+  return b.status === "rented" ? [dropoff] : [pickup, dropoff];
+}
 
 export function ManagerAssignment() {
   const {
@@ -54,18 +61,6 @@ export function ManagerAssignment() {
   const car = (b: Booking) =>
     db.vehicles.find((v) => v.id === b.vehicleId);
 
-  // Kiểm tra nhân viên có ca tại giờ nhận xe
-  const onShift = (b: Booking) =>
-    staff.filter((p) =>
-      db.shifts.some(
-        (s) =>
-          s.branchId === branchId &&
-          s.personId === p.id &&
-          Date.parse(s.start) <= Date.parse(b.start) &&
-          Date.parse(b.start) < Date.parse(s.end)
-      )
-    );
-
   // Danh sách đơn cần điều phối
   const orders = bookings
     .filter(
@@ -79,7 +74,7 @@ export function ManagerAssignment() {
     )
     .sort(
       (a, b) =>
-        Date.parse(a.start) - Date.parse(b.start)
+        stamp(a.start) - stamp(b.start)
     );
 
   // Đơn đang được quản lý lựa chọn
@@ -94,7 +89,7 @@ export function ManagerAssignment() {
     drivers.filter(
       (d) =>
         d.active &&
-        d.expiry >= b.end.slice(0, 10) &&
+        d.expiry >= localMinute(stamp(b.end)).slice(0, 10) &&
         d.expiry >= today() &&
         grades.includes(d.grade) &&
         (
@@ -111,89 +106,77 @@ export function ManagerAssignment() {
               "rented",
             ].includes(x.status) &&
             (
-              overlaps(
-                b.start,
-                b.end,
-                x.start,
-                x.end
-              ) ||
+              (stamp(b.start) < stamp(x.end) &&
+                stamp(x.start) < stamp(b.end)) ||
               (
                 x.status === "rented" &&
-                Date.parse(x.end) <= Date.now()
+                stamp(x.end) <= Date.now()
               )
             )
         )
     );
 
-  // Nhân viên phù hợp cho đơn tự lái
-  const availableStaff = (b: Booking) =>
-    onShift(b).filter(
-      (p) =>
-        !bookings.some(
-          (x) =>
-            x.id !== b.id &&
-            x.service === "self" &&
-            x.assignedStaffId === p.id &&
-            [
-              "kyc-approved",
-              "rented",
-            ].includes(x.status) &&
-            overlaps(
-              b.start,
-              b.end,
-              x.start,
-              x.end
-            )
-        )
-    );
-
-    // Tìm ca làm việc tại một thời điểm
-  const shiftAt = (uid: string, time: string) =>
-    db.shifts.find(
-      (s) =>
-        s.branchId === branchId &&
-        s.personId === uid &&
-        Date.parse(s.start) <= Date.parse(time) &&
-        Date.parse(time) < Date.parse(s.end)
-    );
-
-  // Tìm nhân viên có đủ ca nhận và trả xe
+  // Cùng một người làm cả hai mốc. Có thể dùng hai ca khác nhau.
+  // Mốc đúng lúc bắt đầu ca được nhận, đúng lúc kết thúc ca thì không.
   function staffOptions(b: Booking) {
-    // Giữ nguyên nghiệp vụ đơn tự lái
-    if (b.service === "self") {
-      return opt(availableStaff(b));
+    const people: { value: string; label: string }[] = [];
+    const blocked: { id: string; name: string; reasons: string[] }[] = [];
+    const tasks = appointments(b);
+    const otherOrders = bookings.filter(
+      (x) =>
+        x.id !== b.id &&
+        (!x.branchId || x.branchId === branchId) &&
+        ["deposited", "kyc-approved", "rented"].includes(x.status)
+    );
+
+    for (const p of staff) {
+      const reasons: string[] = [];
+      const shifts = db.shifts.filter(
+        (s) => s.branchId === branchId && s.personId === p.id
+      );
+      const assigned = otherOrders.filter((x) => x.assignedStaffId === p.id);
+      const name = `${p.name} · ${p.id}`;
+      if (stamp(b.end) - stamp(b.start) < HANDOVER_MS) {
+        reasons.push(`Giờ giao và thu xe phải cách nhau ít nhất ${HANDOVER_MINUTES} phút.`);
+      }
+
+      for (const { task, time } of tasks) {
+        const at = stamp(time);
+        const covered = shifts.some(
+          (s) => stamp(s.start) <= at && at < stamp(s.end)
+        );
+        if (!covered) {
+          reasons.push(`Chưa có ca ${task} lúc ${dt(time)}.`);
+          continue;
+        }
+
+        // So từng nhiệm vụ, gồm cả giao với thu giữa hai loại đơn.
+        for (const x of assigned) {
+          const conflict = appointments(x).find(
+            (other) => Math.abs(stamp(other.time) - at) < HANDOVER_MS
+          );
+          if (conflict) {
+            reasons.push(
+              `Lịch ${task} lúc ${dt(time)} trùng lịch ${conflict.task} ` +
+              `đơn ${bookingCode(x.id)} lúc ${dt(conflict.time)}.`
+            );
+            break;
+          }
+        }
+      }
+
+      if (reasons.length) {
+        blocked.push({ id: p.id, name, reasons });
+      } else {
+        people.push({ value: p.id, label: name });
+      }
     }
-
-    return staff.flatMap((p) => {
-      const from = shiftAt(p.id, b.start);
-      const to = shiftAt(p.id, b.end);
-
-      if (!from || !to) return [];
-
-      const hours = (
-        s: { start: string; end: string }
-      ) => dt(s.start) + " – " + dt(s.end);
-
-      return [
-        {
-          value: p.id,
-          label:
-            p.name +
-            " · " +
-            hours(from) +
-            (
-              from.id === to.id
-                ? ""
-                : " / " + hours(to)
-            ),
-        },
-      ];
-    });
+    return { people, blocked };
   }
 
-  const people = order
+  const { people, blocked } = order
     ? staffOptions(order)
-    : [];
+    : { people: [], blocked: [] };
 
   const withDriver =
     order?.service === "driver";
@@ -308,7 +291,7 @@ export function ManagerAssignment() {
         setSelected("");
 
         toast(
-          "Đã phân công đơn #" + order.id
+          "Đã phân công đơn " + bookingCode(order.id)
         );
       }
     } finally {
@@ -319,7 +302,7 @@ export function ManagerAssignment() {
   return (
     <Panel
       title={`Điều phối chi nhánh (${orders.length})`}
-      subtitle="Đơn có tài xế cần một nhân viên phụ trách cả giao và nhận xe."
+      subtitle={`Mỗi đơn do một nhân viên giao và thu xe. Các lần giao hoặc thu của cùng một người phải cách nhau ít nhất ${HANDOVER_MINUTES} phút.`}
       action={
         <button
           type="button"
@@ -346,7 +329,7 @@ export function ManagerAssignment() {
           "Thao tác",
         ]}
         rows={orders.map((b) => [
-          "#" + b.id + " · " + b.name,
+          bookingCode(b.id) + " · " + b.name,
 
           car(b)?.plate || "—",
 
@@ -438,8 +421,8 @@ export function ManagerAssignment() {
               label="Ngày hết hạn GPLX"
               min={
                 order &&
-                order.end.slice(0, 10) > today()
-                  ? order.end.slice(0, 10)
+                localMinute(stamp(order.end)).slice(0, 10) > today()
+                  ? localMinute(stamp(order.end)).slice(0, 10)
                   : today()
               }
             />
@@ -463,7 +446,7 @@ export function ManagerAssignment() {
         /* Popup phân công */
         <Modal
           key={order.id}
-          title={"Phân công đơn #" + order.id}
+          title={"Phân công đơn " + bookingCode(order.id)}
           onClose={() =>
             !saving && setSelected("")
           }
@@ -478,11 +461,11 @@ export function ManagerAssignment() {
 
               <br />
 
-              Nhận xe lúc {dt(order.start)}
+              Giao xe cho khách lúc {dt(order.start)}
 
               <br />
 
-              Trả xe lúc {dt(order.end)}
+              Thu xe từ khách lúc {dt(order.end)}
             </Notice>
 
             {/* Chọn tài xế */}
@@ -542,10 +525,34 @@ export function ManagerAssignment() {
               />
             ) : (
               <Notice type="warning">
-                {withDriver
-                  ? "Chưa có ai đủ ca ở cả hai giờ hẹn."
-                  : "Chưa có nhân viên rảnh vào giờ nhận xe."}
+                {staff.length
+                  ? "Chưa có nhân viên đáp ứng cả hai giờ hẹn. Xem lý do bên dưới."
+                  : "Chi nhánh chưa có nhân viên đang hoạt động."}
               </Notice>
+            )}
+
+            {blocked.length > 0 && (
+              <details
+                key={people.length ? "some-ready" : "none-ready"}
+                open={!people.length}
+                style={{ gridColumn: "1 / -1", margin: "8px 0 16px" }}
+              >
+                <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                  Nhân viên chưa thể phân công ({blocked.length})
+                </summary>
+                <div style={{ maxHeight: 210, overflowY: "auto", paddingTop: 8 }}>
+                  {blocked.map((item) => (
+                    <p key={item.id} style={{ marginBottom: 8 }}>
+                      <strong>{item.name}</strong>
+                      {item.reasons.map((reason) => (
+                        <span key={reason} style={{ display: "block" }}>
+                          {reason}
+                        </span>
+                      ))}
+                    </p>
+                  ))}
+                </div>
+              </details>
             )}
 
             {/* Mở trang phân ca */}

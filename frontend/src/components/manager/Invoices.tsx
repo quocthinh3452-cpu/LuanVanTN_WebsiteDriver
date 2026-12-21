@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { ContractUpload } from "./ContractUpload";
 import { askConfirm } from "../shared/dialog";
 import type { Booking } from "@/lib/types";
@@ -9,12 +10,21 @@ import {
   DataTable,
   BookingBadge,
   ActionIcon,
+  Modal,
 } from "../shared/UI";
 import { dt, money } from "@/lib/rules";
 
 export function Invoices() {
   const { db, bookings, toast, command } = useScope("manager");
   const eligible = bookings.filter((b) => b.status === "completed" && b.checkout?.settled);
+
+  const [preview, setPreview] = useState<
+    { kind: "contract"; id: number } | { kind: "invoice"; id: string } | null
+  >(null);
+  const contract = preview?.kind === "contract"
+    ? db.contracts?.find(c => c.booking_id === preview.id) : undefined;
+  const bill = preview?.kind === "invoice" ? eligible.find(b => b.id === preview.id) : undefined;
+  const closePreview = () => setPreview(null);
 
   async function invoice(b: Booking) {
     if (b.status !== "completed" || !b.checkout?.settled) {
@@ -48,11 +58,12 @@ export function Invoices() {
             bookings.find((b) => b.id === "o" + c.booking_id)?.name || "—",
             c.accepted_by === "customer" ? "Khách trực tuyến" : "Tại quầy · " + c.accepted_by,
             new Date(c.accepted_at).toLocaleString("vi-VN"),
-            <details key={c.booking_id}>
-              <summary>Xem hợp đồng</summary>
-              <div className="contract-body">{c.body}</div>
-              <Button onClick={() => downloadText("hop-dong-" + c.booking_id + ".docx", c.body)}>Tải Word</Button>
-            </details>,
+            <ActionIcon
+              key={c.booking_id}
+              action="view"
+              label={`Xem hợp đồng đơn #${c.booking_id}`}
+              onClick={() => setPreview({ kind: "contract", id: c.booking_id })}
+            />,
           ])}
         />
       </Panel>
@@ -87,18 +98,12 @@ export function Invoices() {
             <b key={b.id}>#{b.id}</b>,
             b.name,
             <BookingBadge key={b.id + "s"} booking={b} />,
-            <div key={b.id + "doc"}>
-              <details>
-                <summary>Chi tiết</summary>
-                <p>
-                  Cọc {money(b.paidDeposit || 0)} · Thu khi giao {money(b.paidBalance || 0)} · Phụ phí{" "}
-                  {money(b.paidExtra || 0)} · Hoàn {money(b.paidRefund || 0)}
-                </p>
-                <b>
-                  Tổng{" "}
-                  {money((b.paidDeposit || 0) + (b.paidBalance || 0) + (b.paidExtra || 0) - (b.paidRefund || 0))}
-                </b>
-              </details>
+            <div className="row-actions" key={b.id + "doc"}>
+              <ActionIcon
+                action="view"
+                label={`Xem chi tiết chứng từ đơn #${b.id}`}
+                onClick={() => setPreview({ kind: "invoice", id: b.id })}
+              />
               <ActionIcon
                 key={b.id + "inv"}
                 action="download"
@@ -109,6 +114,27 @@ export function Invoices() {
           ])}
         />
       </Panel>
+      {contract && (
+        <Modal title={`Hợp đồng thuê xe · Đơn #${contract.booking_id}`} onClose={closePreview}>
+          <Button onClick={() => downloadText("hop-dong-" + contract.booking_id + ".docx", contract.body)}>
+            Tải Word
+          </Button>
+          <div className="contract-body">{contract.body}</div>
+        </Modal>
+      )}
+      {bill && (
+        <Modal title={`Chi tiết chứng từ · Đơn #${bill.id}`} onClose={closePreview}>
+          <p><b>Khách hàng</b> · {bill.name}</p>
+          <div className="summary-item"><span>Tiền cọc đã thu</span><b>{money(bill.paidDeposit || 0)}</b></div>
+          <div className="summary-item"><span>Thu khi giao xe</span><b>{money(bill.paidBalance || 0)}</b></div>
+          <div className="summary-item"><span>Phụ phí</span><b>{money(bill.paidExtra || 0)}</b></div>
+          <div className="summary-item"><span>Đã hoàn khách</span><b>{money(bill.paidRefund || 0)}</b></div>
+          <div className="summary-item total">
+            <span>Tổng thực thu</span>
+            <b>{money((bill.paidDeposit || 0) + (bill.paidBalance || 0) + (bill.paidExtra || 0) - (bill.paidRefund || 0))}</b>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

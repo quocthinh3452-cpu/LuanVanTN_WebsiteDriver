@@ -41,7 +41,7 @@ fpt:
     demo-mode: ${FPT_DEMO_MODE:true}
 
 gemini:
-  api-key: ${GEMINI_API_KEY:}
+  api-key: ${GEMINI_API_KEY:}#api bỏ vào đây
   base-url: https://generativelanguage.googleapis.com/v1beta
   kyc-model: ${GEMINI_KYC_MODEL:gemini-3.5-flash-lite}
   kyc-check-enabled: ${GEMINI_KYC_CHECK_ENABLED:true}

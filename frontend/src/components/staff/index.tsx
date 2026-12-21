@@ -1,7 +1,7 @@
 "use client";
 import type {Screen} from "@/lib/types";
 import {StaffDashboard} from "./Dashboard";
-import {StaffSchedule} from "./Schedule";
+import {ScheduleAndTimecard} from "./ScheduleAndTimecard";
 import {StaffKYC} from "./KycReview";
 import {StaffCheckin} from "./CheckIn";
 import {StaffCheckout} from "./CheckOut";
@@ -12,7 +12,7 @@ export function StaffPage({screen}:{screen:Screen}){
  switch(screen.view){
   case "dashboard":return <StaffDashboard/>;
   case "profile":return <StaffProfile/>;
-  case "simple":return <StaffSchedule/>;
+  case "simple":return <ScheduleAndTimecard/>;
   case "kyc-review":return <StaffKYC/>;
   case "checkin":return <StaffCheckin/>;
   case "checkout":return <StaffCheckout/>;

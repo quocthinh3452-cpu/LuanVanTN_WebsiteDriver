@@ -1,0 +1,32 @@
+.tn-shift {display:grid;gap:18px;min-width:0}
+.tn-shift-tools {display:grid;gap:18px}
+.tn-shift-tabs,.tn-shift-filters,.tn-month,.tn-shift-all {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tn-shift-tabs {border-bottom:1px solid var(--line);gap:18px}
+.tn-shift-tabs button,.tn-shift-past,.tn-month button {background:transparent;border:none;color:#48617e;font-weight:600}
+.tn-shift-tabs button {border-bottom:3px solid transparent;padding:0 4px 13px}
+.tn-shift-tabs button[aria-pressed=true] {border-bottom-color:var(--blue);color:var(--blue)}
+.tn-shift-filters select,.tn-month {min-height:44px;padding:0 12px;border:1px solid var(--line);color:#233e5c;background:#f9fbfe;border-radius:8px;max-width:100%}
+.tn-month {flex-wrap:nowrap;padding:0;gap:2px}
+.tn-month input {border:none;background:transparent;color:inherit;min-width:0}
+.tn-month button {display:grid;place-items:center;padding:10px}
+.tn-shift-past {text-align:left;color:#955717;justify-self:start}
+.tn-shift-all,.tn-shift-note,.tn-shift-hint {color:#516987;font-size:13px}
+.tn-shift-all {margin-bottom:15px}
+.tn-shift input[type=checkbox],.tn-shift-people input {width:17px;height:17px;accent-color:var(--blue)}
+.tn-shift-note {display:block;max-width:260px;white-space:normal;overflow-wrap:anywhere;margin-top:6px}
+.tn-shift-state {display:inline-block;padding:5px 9px;font-size:12px;border-radius:8px;background:#eaf3ff;color:#1f5393;white-space:nowrap;font-weight:600}
+.tn-shift-state[data-state="Đã xác nhận"] {background:#e3f7ef;color:#176145}
+.tn-shift-state[data-state="Chờ xác nhận"] {background:#fff4d8;color:#8a5303}
+.tn-shift-state[data-state="Vắng"] {background:#ffebee;color:#9b2232}
+.tn-shift-people,.tn-shift-summary,.tn-shift-hint {grid-column:1/-1;margin:10px 0 16px}
+.tn-shift-people,.tn-shift-summary {border:1px solid var(--line);border-radius:10px;padding:12px;max-height:230px;overflow:auto}
+.tn-shift-people legend {font-size:14px;font-weight:600;padding:0 6px}
+.tn-shift-people label {display:flex;align-items:center;gap:10px;cursor:pointer;padding:9px 6px;font-size:14px}
+.tn-shift-people label:hover {background:#edf5ff}
+.tn-shift-busy {color:#a74124}
+.tn-shift-summary p {padding:4px;font-size:14px}
+@media(max-width:720px) {
+  .tn-shift .panel-head {flex-wrap:wrap}
+  .tn-shift-tabs {gap:12px;font-size:14px}
+  .tn-shift-tools {padding:16px}
+}

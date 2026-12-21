@@ -1,0 +1,50 @@
+// node scripts/check-shift-attendance.cjs
+const fs = require("node:fs");
+const ts = require("typescript");
+const assert = require("node:assert/strict");
+const { unzipSync, strFromU8 } = require("fflate");
+require.extensions[".ts"] = (mod, file) => {
+  const code = ts.transpileModule(fs.readFileSync(file,"utf8"),{
+    compilerOptions:{ target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS },
+  }).outputText;
+  mod._compile(code,file);
+};
+const { conflicts, defaults, localMinute, monthLines, phase, stamp, summarize } = require("../src/lib/shiftAttendance.ts");
+const { exportMonth } = require("../src/lib/shiftExport.ts");
+const now = stamp("2027-01-02T14:00");
+const a = { id:"sh1",branchId:"b1",personId:"u1",personName:"=NV & <A>",start:"2026-12-30T08:00",end:"2026-12-30T12:00" };
+const b = { ...a, id:"sh2",personId:"u2",personName:"Nhân viên 2" };
+const worked = s => ({ ...s, attendance:"da_xac_nhan",actualStart:s.start,actualEnd:s.end,breakMinutes:0 });
+assert.equal(phase(a,now),"Chờ xác nhận");
+assert.equal(phase(a,stamp(a.start)),"Đang trực");
+assert.deepEqual(conflicts([a],["u1","u2"],a.start,a.end),["u1"]);
+assert.deepEqual(conflicts([a],["u1"],a.end,"2026-12-30T16:00"),[]);
+assert.deepEqual(conflicts([a],["u1"],a.start,a.end,a.id),[]);
+assert.equal(defaults(now,"2027-01").start,"2027-01-02T14:00");
+assert.equal(localMinute(stamp("2026-12-31T17:00:00Z")),"2027-01-01T00:00");
+const c = {...a,id:"sh3",start:a.end,end:"2026-12-30T17:00"};
+const holiday = {...a,id:"sh4",start:"2026-12-26T11:00",end:"2026-12-26T13:00",attendance:"vang"};
+const list = [worked(a),worked(b),{...worked(c),breakMinutes:60},holiday,{...a,id:"sh5",start:"2026-12-23T09:00",end:"2026-12-23T12:00"}];
+const dec = monthLines(list,"2026-12",now);
+const summary = summarize(dec);
+assert.equal(summary.length,2);
+const first = summary.find(r => r.id === "u1");
+assert.deepEqual([first.paid,first.dates,first.absent,first.confirmed,first.pending],[480,1,1,2,1]);
+assert.equal(summary.find(r => r.id === "u2").paid,240);
+assert.equal(monthLines(list,"2027-01",now).length,0);
+const night = worked({...a,id:"sh6",start:"2026-12-31T22:00",end:"2027-01-01T06:00"});
+night.breakMinutes=61;
+const left = monthLines([night],"2026-12",now)[0], right = monthLines([night],"2027-01",now)[0];
+assert.equal(left.paid + right.paid,419);
+assert.equal(left.rest + right.rest,61);
+assert.equal(left.paid,105);
+assert.equal(right.paid,314);
+assert.equal(right.begins,false);
+assert.equal(monthLines([{...a,end:"2027-01-01T00:00"}],"2027-01",now).length,0);
+const file = exportMonth("Chi nhánh","2026-12",dec);
+const parts = unzipSync(file);
+const xml = strFromU8(parts["xl/worksheets/sheet1.xml"]);
+assert.ok(xml.includes("=NV &amp; &lt;A&gt;") && !xml.includes("<f>"));
+assert.ok(xml.includes("<v>480</v>"));
+assert.equal((strFromU8(parts["xl/worksheets/sheet2.xml"]).match(/<row /g)||[]).length,6);
+console.log("PASS — Lịch nhiều người, giáp ca, công thực tế, cùng ngày, vắng, ca xuyên năm, Excel 2 trang");

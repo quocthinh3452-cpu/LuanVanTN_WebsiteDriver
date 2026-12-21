@@ -13,11 +13,18 @@ export function Settings() {
     const f = new FormData(e.currentTarget),
       hold = num(f, "hold"),
       buffer = num(f, "buffer"),
+      selfLeadHours = num(f, "selfLeadHours"),
+      driverLeadHours = num(f, "driverLeadHours"),
+      minRentalHours = num(f, "minRentalHours"),
       km = num(f, "km"),
       refundHours = num(f, "refundHours"),
       earlyRate = num(f, "earlyRate");
-    if (![hold, buffer, km, refundHours, earlyRate].every((n) => Number.isFinite(n) && n > 0)) {
-      toast("Các tham số phải là số dương.", "bad");
+    if (![hold, buffer, selfLeadHours, driverLeadHours, minRentalHours, km, refundHours, earlyRate].every((n) => Number.isInteger(n) && n > 0)) {
+      toast("Các tham số phải là số nguyên dương.", "bad");
+      return;
+    }
+    if (selfLeadHours > 168 || driverLeadHours > 168 || minRentalHours > 720) {
+      toast("Thời gian đặt trước tối đa 168 giờ và thời gian thuê tối thiểu tối đa 720 giờ.", "bad");
       return;
     }
     if (hold < 5 || hold > 30 || buffer > 240 || km < 50 || km > 1000 || refundHours > 24) {
@@ -31,6 +38,9 @@ export function Settings() {
           depositPercent: num(f, "deposit"),
           holdMinutes: hold,
           cleaningBufferMinutes: buffer,
+          selfLeadHours,
+          driverLeadHours,
+          minRentalHours,
           kmPerDay: km,
           refundEarlyHours: refundHours,
           earlyRefundPerHour: earlyRate,
@@ -64,6 +74,12 @@ export function Settings() {
                 defaultValue={db.settings.holdMinutes}
                 required
               />
+              <Field name="selfLeadHours" label="Tự lái · Đặt trước (giờ)" type="number"
+                min={1} max={168} defaultValue={db.settings.selfLeadHours ?? 2} required />
+              <Field name="driverLeadHours" label="Có tài xế · Đặt trước (giờ)" type="number"
+                min={1} max={168} defaultValue={db.settings.driverLeadHours ?? 4} required />
+              <Field name="minRentalHours" label="Thời gian thuê tối thiểu (giờ)" type="number"
+                min={1} max={720} defaultValue={db.settings.minRentalHours ?? 24} required />
               <Field
                 name="buffer"
                 label="Đệm vệ sinh sau chuyến (phút)"
@@ -119,6 +135,18 @@ export function Settings() {
             <b>{db.settings.holdMinutes} phút</b>
           </div>
           <div>
+            <span>Tự lái · Đặt trước</span>
+            <b>{db.settings.selfLeadHours ?? 2} giờ</b>
+          </div>
+          <div>
+            <span>Có tài xế · Đặt trước</span>
+            <b>{db.settings.driverLeadHours ?? 4} giờ</b>
+          </div>
+          <div>
+            <span>Thời gian thuê tối thiểu</span>
+            <b>{db.settings.minRentalHours ?? 24} giờ</b>
+          </div>
+          <div>
             <span>Đệm vệ sinh sau chuyến</span>
             <b>{db.settings.cleaningBufferMinutes} phút</b>
           </div>
@@ -145,6 +173,7 @@ export function Settings() {
         <Notice>
           Giữ cọc 5–30 phút, mặc định 10 phút theo nghiệp vụ. Các đơn mới áp dụng thời gian giữ cấu hình hiện hành.
         </Notice>
+        <p>Thời gian đặt trước và thời lượng tối thiểu áp dụng cho đơn mới trên website. Giờ nhận và trả xe theo từng chi nhánh.</p>
         <p>Thời gian đệm được dùng để lọc xe trống. Giới hạn km và điều kiện hoàn tiền được dùng khi Check-out.</p>
         <p>Tỷ lệ cọc mới áp dụng cho đơn mới; đơn đã tạo giữ nguyên số tiền đã chốt.</p>
       </Panel>

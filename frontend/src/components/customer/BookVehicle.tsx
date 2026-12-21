@@ -6,8 +6,10 @@ import { useState, useEffect, useRef, type FormEvent } from "react";
 import { CreditCard, UserRound, CarFront, ArrowLeft, ShieldAlert } from "lucide-react";
 import type { Booking, Person } from "@/lib/types";
 import { useStore } from "../shared/Store";
+import { CustomerFees } from "./CustomerFees";
 import { Heading, Panel, Field, Upload, Notice } from "../shared/UI";
-import { futureHours } from "../shared/time";
+import { bookingWindow, toLocalIso } from "@/lib/bookingWindow";
+import { useTripDates } from "./useBookingWindow";
 import { queryParam } from "../shared/helpers";
 import {
   bookingTotal,
@@ -21,41 +23,6 @@ import {
   phoneValid,
 } from "@/lib/rules";
 import { makeBasicAuth, tnDriveApi } from "@/lib/api";
-
-function toInputDateTime(raw: string): string {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
-    return trimmed.slice(0, 16);
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(parsed);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
-}
-
-function toLocalIso(val: string): string {
-  const input = toInputDateTime(val);
-  return input ? `${input}:00` : "";
-}
-
-function isValidVnRange(start: string, end: string): boolean {
-  const sIso = toLocalIso(start);
-  const eIso = toLocalIso(end);
-  const s = sIso ? new Date(`${sIso}+07:00`).getTime() : NaN;
-  const e = eIso ? new Date(`${eIso}+07:00`).getTime() : NaN;
-  return Number.isFinite(s) && Number.isFinite(e) && s > Date.now() && e > s;
-}
 
 export function BookVehicle({ quick = false }: { quick?: boolean }) {
   const { publicVehicles, catalogError } = useStore();
@@ -74,10 +41,7 @@ function BookingForm({ quick }: { quick: boolean }) {
   const { db, publicVehicles, session, authHeader, mutate, loginFromApi, toast } = useStore(),
     router = useRouter();
   const formPanelRef = useRef<HTMLDivElement>(null);
-  const [vehicleId, setVehicleId] = useState(""),
-    [start, setStart] = useState(futureHours(24)),
-    [end, setEnd] = useState(futureHours(72)),
-    [service, setService] = useState<"self" | "driver">("self"),
+  const [vehicleId, setVehicleId] = useState<string | null>(null),
     [extras, setExtras] = useState<string[]>([]),
     [voucher, setVoucher] = useState(""),
     [submitting, setSubmitting] = useState(false),
@@ -95,15 +59,15 @@ function BookingForm({ quick }: { quick: boolean }) {
 
   useEffect(() => {
     const rawId = (queryParam("xe") || "").trim();
-    if (rawId) setVehicleId(/^\d+$/.test(rawId) ? `v${rawId}` : rawId);
-
-    const parsedStart = toInputDateTime(queryParam("start") || "");
-    const parsedEnd = toInputDateTime(queryParam("end") || "");
-    if (parsedStart) setStart(parsedStart);
-    if (parsedEnd) setEnd(parsedEnd);
+    const requestedBranch = queryParam("branch");
+    const first = publicVehicles?.find((v) => v.branchId === requestedBranch);
+    setVehicleId(rawId ? (/^\d+$/.test(rawId) ? `v${rawId}` : rawId) : first?.id || "");
   }, []);
 
-  const range = isValidVnRange(start, end);
+  const car = (publicVehicles || []).find((v) => v.id === vehicleId) || (publicVehicles || [])[0];
+  const { start, setStart, end, setEnd, service, setService, windowInfo } =
+    useTripDates(db.settings, vehicleId === null ? "" : car.branchId, quick);
+  const range = !windowInfo.error;
 
   useEffect(() => {
     let live = true;
@@ -114,11 +78,13 @@ function BookingForm({ quick }: { quick: boolean }) {
     setCheckedBranches([]);
     if (!range) return;
 
-    const targets = db.branches.filter((b) => b.active && /^b\d+$/.test(b.id)).map((b) => Number(b.id.slice(1)));
+    const targets = db.branches
+      .filter((b) => b.active && /^b\d+$/.test(b.id) && !bookingWindow(db.settings, b.id, service, start, end).error)
+      .map((b) => Number(b.id.slice(1)));
     if (!targets.length) return;
 
     setChecking(true);
-    Promise.allSettled(targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end))))
+    Promise.allSettled(targets.map((bid) => tnDriveApi.availableVehicles(bid, toLocalIso(start), toLocalIso(end), service === "driver")))
       .then((results) => {
         if (!live) return;
         const ids: string[] = [];
@@ -135,7 +101,9 @@ function BookingForm({ quick }: { quick: boolean }) {
         });
 
         if (!okBranches.length) {
-          setCheckError("Không kiểm tra được lịch xe từ máy chủ.");
+          const first = results.find((result) => result.status === "rejected");
+          setCheckError(first?.status === "rejected" && first.reason instanceof Error
+            ? first.reason.message : "Không kiểm tra được lịch xe từ máy chủ.");
           return;
         }
         if (failed > 0) {
@@ -154,26 +122,28 @@ function BookingForm({ quick }: { quick: boolean }) {
     return () => {
       live = false;
     };
-  }, [start, end, range, db.branches]);
+  }, [start, end, range, db.branches, db.settings, service]);
 
-  const car = (publicVehicles || []).find((v) => v.id === vehicleId) || (publicVehicles || [])[0];
   const p = db.people.find((x) => x.id === session?.personId && x.role === "customer");
   const kyc = p ? db.kycs.find((k) => k.personId === p.id) : undefined;
   const kycVerified = kyc?.status === "approved";
 
-  const totals = bookingTotal(car.pricePerDay, start, end, service, extras, db.services),
-    v = discountFor(db, voucher, car.branchId, totals.raw);
+  const fromVN = start + ":00+07:00", toVN = end + ":00+07:00";
+  const totals = start && end && end > start
+    ? bookingTotal(car.pricePerDay, fromVN, toVN, service, extras, db.services)
+    : { base: 0, addonTotal: 0, raw: 0 };
+  const v = discountFor(db, voucher, car.branchId, totals.raw);
   const total = totals.raw - (v.error ? 0 : v.discount),
     deposit = Math.round((total * (db.settings.depositPercent ?? 30)) / 100),
     balance = total - deposit;
   const free = range && loadedApi && realIds.includes(car.id);
   useEffect(() => {
     const code = sessionStorage.getItem("tn-promo");
-    if (!quick && code && !voucher && !discountFor(db, code, car.branchId, totals.raw).error) {
+    if (range && !quick && code && !voucher && !discountFor(db, code, car.branchId, totals.raw).error) {
       setVoucher(code);
       sessionStorage.removeItem("tn-promo");
     }
-  }, [quick, db.vouchers, car.branchId, totals.raw]);
+  }, [range, quick, db.vouchers, car.branchId, totals.raw]);
   const submitDisabled = submitting || checking || !free || (!!voucher && !!v.error);
 
   async function handle(e: FormEvent<HTMLFormElement>) {
@@ -183,6 +153,11 @@ function BookingForm({ quick }: { quick: boolean }) {
     if (!quick && (!p || !authHeader)) {
       toast("Đăng nhập trước khi tạo đơn thuê; hoặc sử dụng Đặt xe nhanh.", "bad");
       router.push("/customer/dang-nhap");
+      return;
+    }
+    const problem = bookingWindow(db.settings, car.branchId, service, start, end).error;
+    if (problem) {
+      showFormError(problem);
       return;
     }
     if (!range || !free) {
@@ -335,7 +310,7 @@ function BookingForm({ quick }: { quick: boolean }) {
         desc="Tạm giữ xe trong thời gian giới hạn và thanh toán tiền cọc."
         actions={
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Link href="/customer/tim-xe" className="btn btn-secondary">
+            <Link href={`/customer/tim-xe?${new URLSearchParams({ branch: car.branchId, service, start, end })}`} className="btn btn-secondary">
               <ArrowLeft size={16} /> Chọn xe khác
             </Link>
             <button type="submit" form="booking-form" className="btn" disabled={submitDisabled}>
@@ -385,7 +360,7 @@ function BookingForm({ quick }: { quick: boolean }) {
           <div className="panel-head">
             <div>
               <h2>Thông tin thuê xe</h2>
-              <p>Chọn xe và khung thời gian phù hợp.</p>
+              <p>{windowInfo.hint}</p>
             </div>
           </div>
           {formError && <Notice type="error">{formError}</Notice>}
@@ -405,15 +380,15 @@ function BookingForm({ quick }: { quick: boolean }) {
           <div className="form-grid">
             <label className="field">
               <span>Thời gian nhận xe</span>
-              <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} required />
+              <input type="datetime-local" min={windowInfo.minStart} value={start} onChange={(e) => setStart(e.target.value)} required />
             </label>
             <label className="field">
               <span>Thời gian trả xe</span>
-              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} required />
+              <input type="datetime-local" min={windowInfo.minEnd} value={end} onChange={(e) => setEnd(e.target.value)} required />
             </label>
           </div>
           {!range ? (
-            <Notice type="warning">Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.</Notice>
+            <Notice type="warning">{windowInfo.error}</Notice>
           ) : checking ? (
             <Notice>Đang kiểm tra lịch xe...</Notice>
           ) : free ? (
@@ -499,7 +474,7 @@ function BookingForm({ quick }: { quick: boolean }) {
           </div>
           <div className="summary-item">
             <span>Thời gian thuê</span>
-            <b>{days(start, end)} ngày</b>
+            <b>{start && end && end > start ? days(fromVN, toVN) + " ngày" : "—"}</b>
           </div>
           <div className="summary-item">
             <span>Phí thuê xe</span>
@@ -572,6 +547,7 @@ function BookingForm({ quick }: { quick: boolean }) {
             <span>Thu tại bãi</span>
             <b>{money(balance)}</b>
           </div>
+          <CustomerFees branchId={car.branchId} />
           <button type="submit" className="btn btn-full" disabled={submitDisabled}>
             <CreditCard size={18} /> {submitting ? "Đang giữ chỗ..." : "Giữ chỗ & thanh toán cọc"}
           </button>

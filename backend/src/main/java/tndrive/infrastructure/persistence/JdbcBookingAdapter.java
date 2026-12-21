@@ -51,13 +51,7 @@ public final class JdbcBookingAdapter implements BookingPort {
             throw new IllegalArgumentException("Xe đang vệ sinh, vui lòng chọn giờ nhận trễ hơn");
         }
         if ("bao_duong".equals(vehicleStatus)) {
-            Integer planned = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe = ? AND trang_thai = 'du_kien'", Integer.class, vehicleId);
-            Integer inProgress = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe = ? AND trang_thai = 'dang_lam'", Integer.class, vehicleId);
-            if (planned == null || planned == 0 || (inProgress != null && inProgress > 0)) {
-                throw new IllegalArgumentException("Xe đang bảo dưỡng, chưa thể đặt lịch");
-            }
+            throw new IllegalArgumentException("Xe đang bảo dưỡng, chưa thể đặt lịch");
         }
 
         long customerId = jdbc.queryForObject(
@@ -81,7 +75,7 @@ public final class JdbcBookingAdapter implements BookingPort {
         """, Integer.class, vehicleId, now, now, reqStartMinusBuffer, reqEndPlusBuffer);
         Integer maintenance = jdbc.queryForObject("""
         SELECT COUNT(*) FROM lich_bao_duong WHERE ma_xe = ?
-        AND trang_thai IN ('du_kien', 'dang_lam') AND bat_dau < ? AND ket_thuc > ?
+        AND (trang_thai = 'dang_lam' OR (trang_thai = 'du_kien' AND bat_dau < ? AND ket_thuc > ?))
         """, Integer.class, vehicleId, p.end(), p.start());
         if ((reserved != null && reserved > 0) || (maintenance != null && maintenance > 0)) {
             throw new IllegalArgumentException("Khoảng thời gian đã có lịch giữ xe hoặc bảo dưỡng");

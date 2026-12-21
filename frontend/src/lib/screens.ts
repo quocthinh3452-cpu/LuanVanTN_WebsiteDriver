@@ -35,7 +35,7 @@ export const SCREENS: Record<Role, Screen[]> = {
     make("ho-so", "Thông tin cá nhân", "profile", "Cập nhật liên lạc và mật khẩu"),
     make("lich-lam-viec", "Lịch làm việc & nhiệm vụ", "simple", "Lịch Check-in, Check-out và phân công"),
     make("tham-dinh-kyc", "Thẩm định KYC khách hàng", "kyc-review", "Kiểm tra CCCD, GPLX và duyệt đơn"),
-    make("ban-giao", "Bàn giao xe (Check-in)", "checkin", "Ghi nhận hiện trạng, thu tiền còn lại và xác thực OTP"),
+    make("ban-giao", "Bàn giao xe (Check-in)", "checkin", "Ghi nhận hiện trạng xe và thu số tiền còn lại"),
     make("thu-hoi", "Thu hồi xe (Check-out)", "checkout", "Tính phụ phí, quyết toán và hoàn tất đơn thuê"),
     make("cap-nhat-xe", "Cập nhật tình trạng xe", "vehicle-condition", "Km, nhiên liệu, vệ sinh và bảo trì"),
   ],

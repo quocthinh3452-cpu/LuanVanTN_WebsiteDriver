@@ -234,9 +234,24 @@ final class OperationsQueries extends SqlSupport {
                         "active", b(r, "dang_ap_dung")
                 )).toList();
 
-        var shifts = scoped(a, "SELECT * FROM lich_lam_viec WHERE 1=1", "ma_chi_nhanh").stream()
+        var shifts = scoped(a, """
+                SELECT l.*, t.ho_ten AS nhan_vien, q.ho_ten AS nguoi_duyet
+                FROM lich_lam_viec l LEFT JOIN tai_khoan t ON t.ma_tai_khoan=l.ma_tai_khoan
+                LEFT JOIN tai_khoan q ON q.ma_tai_khoan=l.ma_nguoi_xac_nhan
+                WHERE 1=1
+                """, "l.ma_chi_nhanh").stream()
                 .map(r -> map(
                         "id", key("sh", r.get("ma_lich")),
+                        "personName", s(r,"nhan_vien"),
+                        "shiftNote", s(r,"noi_dung"),
+                        "attendance", s(r,"trang_thai_cong"),
+                        "actualStart", time(r.get("gio_vao_thuc_te")),
+                        "actualEnd", time(r.get("gio_ra_thuc_te")),
+                        "breakMinutes", r.get("phut_nghi"),
+                        "attendanceNote", s(r,"ghi_chu_cong"),
+                        "confirmedBy", s(r,"nguoi_duyet"),
+                        "confirmedById", key("u",r.get("ma_nguoi_xac_nhan")),
+                        "confirmedAt", time(r.get("thoi_gian_xac_nhan")),
                         "personId", key("u", r.get("ma_tai_khoan")),
                         "branchId", key("b", r.get("ma_chi_nhanh")),
                         "start", time(r.get("bat_dau")),
@@ -257,7 +272,7 @@ final class OperationsQueries extends SqlSupport {
                         "photo", s(r, "anh_minh_chung_url")
                 )).toList();
 
-        var fees = scoped(a, "SELECT * FROM quy_dinh_phi WHERE 1=1", "ma_chi_nhanh").stream()
+        var fees = scoped(a, "SELECT * FROM quy_dinh_phi WHERE ngay_xoa IS NULL", "ma_chi_nhanh").stream()
                 .map(r -> map(
                         "id", key("f", r.get("ma_quy_dinh")),
                         "branchId", key("b", r.get("ma_chi_nhanh")),
@@ -282,6 +297,9 @@ final class OperationsQueries extends SqlSupport {
         var settings = map(
                 "holdMinutes", cfg.get("giu_cho_phut"),
                 "cleaningBufferMinutes", cfg.get("dem_ve_sinh_phut"),
+                "selfLeadHours", cfg.get("dat_truoc_tu_lai_gio"),
+                "driverLeadHours", cfg.get("dat_truoc_co_tai_xe_gio"),
+                "minRentalHours", cfg.get("thue_toi_thieu_gio"),
                 "depositPercent", cfg.get("phan_tram_coc"),
                 "kmPerDay", cfg.get("km_moi_ngay"),
                 "refundEarlyHours", cfg.get("nguong_hoan_gio"),

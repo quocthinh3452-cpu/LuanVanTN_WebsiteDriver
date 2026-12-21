@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tndrive.application.usecase.BranchFeePolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -632,24 +633,28 @@ public class StaffController {
                                   @NotNull BigDecimal refund,
                                   @NotBlank String photoUrl) {}
 
-    @GetMapping("/fees")
-    public List<java.util.Map<String,Object>> fees(Authentication auth,@RequestParam long branchId){
-        assertBranch(auth,branchId);
-        return jdbc.queryForList("""
-            SELECT CONCAT('f',ma_quy_dinh) id,CONCAT('b',ma_chi_nhanh) branchId,ten_phi name,nhom_phi kind,
-            so_tien_co_dinh amount,dang_ap_dung active FROM quy_dinh_phi
-            WHERE ma_chi_nhanh=? AND dang_ap_dung=1 ORDER BY ma_quy_dinh
-            """,branchId);
+    @GetMapping("/fee-policy")
+    public BranchFeePolicy feePolicy(Authentication auth, @RequestParam("branchId") long branchId) {
+        assertBranch(auth, branchId);
+        return BranchFeePolicy.load(jdbc, branchId, false);
     }
 
-    private void verifySettlement(Authentication auth,long id,CheckOutRequest r){
+    // Giữ API dạng mảng cho các màn hình cũ.
+    @GetMapping("/fees")
+    public List<BranchFeePolicy.Rule> fees(Authentication auth, @RequestParam("branchId") long branchId) {
+        return feePolicy(auth, branchId).rules();
+    }
+
+    private record Charge(BranchFeePolicy.Rule rule, String type, long quantity, long amount) {}
+
+    private List<Charge> verifySettlement(Authentication auth, long id, CheckOutRequest r) {
         var data=jdbc.queryForMap("""
             SELECT d.ma_chi_nhanh,d.tong_tien,b.so_km,b.thoi_gian,
-            GREATEST(1,CEIL(TIMESTAMPDIFF(SECOND,d.ngay_nhan,d.ngay_tra)/86400)) rentalDays,
-            TIMESTAMPDIFF(SECOND,d.ngay_tra,?) deltaSeconds,c.km_moi_ngay,c.nguong_hoan_gio,c.hoan_moi_gio
+            GREATEST(1, CEIL(1.000000 * TIMESTAMPDIFF(SECOND,d.ngay_nhan,d.ngay_tra) / 86400)) rentalDays,
+            TIMESTAMPDIFF(SECOND,d.ngay_tra,?) deltaSeconds
             FROM don_thue d JOIN bien_ban_giao_nhan b USING(ma_don)
-            JOIN cau_hinh_he_thong c ON c.ma_cau_hinh=1
             WHERE d.ma_don=? AND b.loai_bien_ban='giao' AND b.da_xac_nhan=1
+            FOR UPDATE
             """,r.returnAt(),id);
         java.util.function.ToLongFunction<String> value=k->((Number)data.get(k)).longValue();
         long travel=r.soKm()-value.applyAsLong("so_km");
@@ -657,24 +662,47 @@ public class StaffController {
         var pickup=start instanceof java.sql.Timestamp ts?ts.toLocalDateTime():(LocalDateTime)start;
         if(travel<0||r.returnAt().isBefore(pickup.withSecond(0).withNano(0))||r.returnAt().isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(1)))
             throw new IllegalArgumentException("Kiểm tra thời gian nhận trả thực tế và số km");
-        var rates=fees(auth,value.applyAsLong("ma_chi_nhanh"));
-        long late=0,km=0,damage=0;
-        boolean found=false;
-        for(var rate:rates){
-            long amount=((Number)rate.get("amount")).longValue();
-            switch(rate.get("kind").toString()){
-                case "late" -> late=amount;
-                case "km" -> km=amount;
-                case "damage" -> {if(r.damage()&&rate.get("id").equals("f"+r.damageId())){damage=amount;found=true;}}
+
+        long branch = value.applyAsLong("ma_chi_nhanh");
+        assertBranch(auth,branch);
+        var policy = BranchFeePolicy.load(jdbc,branch,true);
+        long delta = value.applyAsLong("deltaSeconds");
+        long lateHours = Math.max(0,(delta + 3599) / 3600);
+        long earlyHours = Math.max(0,-delta / 3600);
+        long extraKm = Math.max(0,travel - value.applyAsLong("rentalDays") * policy.kmPerDay());
+        var charges = new java.util.ArrayList<Charge>();
+        boolean found = false;
+        long total = 0;
+        for (var rule : policy.rules()) {
+            long quantity;
+            String type;
+            switch (rule.kind()) {
+                case "late" -> { quantity = lateHours; type = "tre_gio"; }
+                case "km" -> { quantity = extraKm; type = "khac"; }
+                case "damage" -> {
+                    if (!r.damage() || r.damageId()==null || rule.number()!=r.damageId()) continue;
+                    quantity = 1;
+                    type = "hu_hong";
+                    found = true;
+                }
+                default -> throw new IllegalArgumentException("Nhóm phụ phí không hợp lệ");
             }
+            if (quantity == 0 || rule.amount() == 0) continue;
+            if (rule.amount() < 0 || rule.amount() > (999_999_999_999L - total) / quantity)
+                throw new IllegalArgumentException("Tổng phụ phí vượt giới hạn lưu trữ. Hãy kiểm tra số km và thời gian.");
+            long amount = quantity * rule.amount();
+            total += amount;
+            charges.add(new Charge(rule,type,quantity,amount));
         }
-        if(r.damage()&&!found)throw new IllegalArgumentException("Cần chọn mức bồi thường hợp lệ");
-        long delta=value.applyAsLong("deltaSeconds"),early=Math.max(0,-delta/3600);
-        long extra=Math.multiplyExact(Math.max(0,(delta+3599)/3600),late);
-        extra=Math.addExact(extra,Math.multiplyExact(Math.max(0,travel-value.applyAsLong("rentalDays")*value.applyAsLong("km_moi_ngay")),km));
-        long refund=early>value.applyAsLong("nguong_hoan_gio")?Math.min(value.applyAsLong("tong_tien"),Math.multiplyExact(early,value.applyAsLong("hoan_moi_gio"))):0;
-        if(r.extraFee().compareTo(BigDecimal.valueOf(Math.addExact(extra,damage)))!=0||r.refund().compareTo(BigDecimal.valueOf(refund))!=0)
-            throw new IllegalArgumentException("Phí hoặc tiền hoàn đã thay đổi. Tải lại để đối chiếu.");
+        if (r.damage()!=found || (!r.damage() && r.damageId()!=null))
+            throw new IllegalArgumentException("Mức bồi thường không còn hiệu lực tại chi nhánh. Hãy chọn lại.");
+        long refund = earlyHours > policy.refundEarlyHours()
+            ? BigDecimal.valueOf(earlyHours).multiply(BigDecimal.valueOf(policy.earlyRefundPerHour()))
+                .min(BigDecimal.valueOf(value.applyAsLong("tong_tien"))).longValueExact()
+            : 0;
+        if (r.extraFee().compareTo(BigDecimal.valueOf(total))!=0 || r.refund().compareTo(BigDecimal.valueOf(refund))!=0)
+            throw new IllegalArgumentException("Phí hoặc tiền hoàn đã thay đổi. Kiểm tra lại trước khi xác nhận.");
+        return charges;
     }
 
     @PostMapping("/bookings/{bookingId}/checkout")
@@ -699,7 +727,7 @@ public class StaffController {
         if (!"dang_thue".equals(row.get("trang_thai"))) {
             throw new IllegalArgumentException("Chi thu hoi duoc don dang o trang thai dang_thue");
         }
-        verifySettlement(auth,bookingId,r);
+        var charges = verifySettlement(auth,bookingId,r);
 
         jdbc.update("""
             INSERT INTO bien_ban_giao_nhan
@@ -714,10 +742,16 @@ public class StaffController {
                 r.damage() ? "Co hu hong can boi thuong" : "Thu hoi xe binh thuong", r.photoUrl());
 
         if (r.extraFee().compareTo(BigDecimal.ZERO) > 0) {
-            jdbc.update("""
-                INSERT INTO phi_phat_sinh (ma_don, loai, loai_phi, so_tien, ly_do, trang_thai_thu, ngay_thu, da_duyet)
-                VALUES (?, 'thu_them', ?, ?, 'Phu phi quyet toan khi tra xe', 'da_thu', NOW(), 1)
-                """, bookingId, r.damage() ? "hu_hong" : "khac", r.extraFee());
+            // Ghi từng khoản theo giá lúc thu. Chỉ tạo một giao dịch cho tổng phụ phí.
+            for (var charge : charges) {
+                var rule = charge.rule();
+                String description = rule.name() + " · " + charge.quantity() + " × " + rule.amount() + " đ";
+                jdbc.update("""
+                    INSERT INTO phi_phat_sinh
+                      (ma_don,ma_quy_dinh,loai,loai_phi,so_tien,ly_do,trang_thai_thu,ngay_thu,da_duyet)
+                    VALUES (?,?,'thu_them',?,?,?,'da_thu',NOW(),1)
+                    """, bookingId,rule.number(),charge.type(),charge.amount(),description);
+            }
             jdbc.update("""
                 INSERT INTO giao_dich (ma_don, loai_giao_dich, phuong_thuc, so_tien, ma_giao_dich_cong, trang_thai)
                 VALUES (?, 'phu_phi', 'tien_mat', ?, ?, 'thanh_cong')
@@ -749,29 +783,49 @@ public class StaffController {
         return new BookingStatusResponse(bookingId, "hoan_thanh");
     }
 
-    public record ScheduleItem(long id, long branchId, String branchName, Object startAt, Object endAt, String note) {}
+    public record ScheduleItem(long id, long branchId, String branchName, Object startAt, Object endAt, String note,
+                               String attendance, Object actualStart, Object actualEnd, int breakMinutes) {}
 
     public record StaffVehicleItem(long id, String plate, String name, int seats, Object pricePerDay,
                                    int km, int fuel, String status, long branchId) {}
 
     // 7. Xem lich lam viec & nhiem vu cua nhan vien
     @GetMapping("/schedule")
-    public List<ScheduleItem> mySchedule(Authentication auth) {
+    public List<ScheduleItem> mySchedule(Authentication auth, @RequestParam(value="month",required=false) String month) {
+        var period = java.time.YearMonth.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (month != null) {
+            try { period = java.time.YearMonth.parse(month); }
+            catch (java.time.DateTimeException e) { throw new IllegalArgumentException("Tháng không hợp lệ"); }
+            if (period.getYear()<1000 || period.getYear()>9998) throw new IllegalArgumentException("Năm không hợp lệ");
+        }
+        var from = period.atDay(1).atStartOfDay();
+        var to = period.plusMonths(1).atDay(1).atStartOfDay();
+        // Lịch giao nhận mặc định vẫn có ca tương lai. Bảng công lấy đúng tháng đã chọn.
+        String filter = month == null ? " AND l.ket_thuc>? " : """
+            AND ((l.ket_thuc>? AND l.bat_dau<?) OR
+                 (l.trang_thai_cong='da_xac_nhan' AND l.gio_ra_thuc_te>? AND l.gio_vao_thuc_te<?))
+            """;
+        Object[] args = month == null ? new Object[]{auth.getName(),from}
+                : new Object[]{auth.getName(),from,to,from,to};
         return jdbc.query("""
-            SELECT l.ma_lich, l.ma_chi_nhanh, cn.ten_chi_nhanh, l.bat_dau, l.ket_thuc, l.noi_dung
+            SELECT l.ma_lich, l.ma_chi_nhanh, cn.ten_chi_nhanh, l.bat_dau, l.ket_thuc, l.noi_dung,
+                   l.trang_thai_cong, l.gio_vao_thuc_te, l.gio_ra_thuc_te, l.phut_nghi
             FROM lich_lam_viec l
             JOIN tai_khoan tk ON tk.ma_tai_khoan = l.ma_tai_khoan
             JOIN chi_nhanh cn ON cn.ma_chi_nhanh = l.ma_chi_nhanh
-            WHERE tk.so_dien_thoai = ?
-            ORDER BY l.bat_dau ASC
-            """, (rs, rowNum) -> new ScheduleItem(
+            WHERE tk.so_dien_thoai = ? AND tk.vai_tro='nhan_vien' AND tk.trang_thai='hoat_dong'
+            """ + filter + " ORDER BY l.bat_dau ASC", (rs, rowNum) -> new ScheduleItem(
                 rs.getLong("ma_lich"),
                 rs.getLong("ma_chi_nhanh"),
                 rs.getString("ten_chi_nhanh"),
                 rs.getObject("bat_dau"),
                 rs.getObject("ket_thuc"),
-                rs.getString("noi_dung")
-        ), auth.getName());
+                rs.getString("noi_dung"),
+                rs.getString("trang_thai_cong"),
+                rs.getObject("gio_vao_thuc_te"),
+                rs.getObject("gio_ra_thuc_te"),
+                rs.getInt("phut_nghi")
+        ), args);
     }
 
     // 8. Lay toan bo danh sach xe tai chi nhanh (gom san_sang, dang_thue, can_ve_sinh, bao_duong)

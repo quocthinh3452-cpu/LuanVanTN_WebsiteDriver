@@ -6,7 +6,8 @@ import { futureDate } from "../shared/time";
 import { Panel, Field, Upload, Notice, DataTable, Empty, FormActions, FormPopup, ActionIcon } from "../shared/UI";
 import { checkoutCost, dt, getPhoto, isImage, money } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
-import { apiFetch, tnDriveApi } from "@/lib/api";
+import { useBranchFees } from "../shared/useBranchFees";
+import { tnDriveApi } from "@/lib/api";
 import { useDispatchFeed } from "./useDispatchFeed";
 
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
@@ -14,26 +15,17 @@ const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 export function StaffCheckout() {
   const { db, bookings, session, branchId, mutate, toast } = useScope("staff");
   const { authHeader } = useStore();
-  const currentStaff = session?.role === "staff" ? session.personId : "s1";
+  const currentStaff = session?.role === "staff" ? session.personId : "";
 
 
-  const [damageId, setDamageId] = useState(""),
-    [rates, setRates] = useState<typeof db.fees | null>(null);
-  useEffect(() => {
-    let live = true;
-    setRates(null);
-    if (authHeader)
-      apiFetch<typeof db.fees>("/api/staff/fees?branchId=" + branchId.slice(1), { authHeader })
-        .then((data) => {
-          if (live) setRates(data);
-        })
-        .catch((e) => {
-          if (live) toast(e.message, "bad");
-        });
-    return () => {
-      live = false;
-    };
-  }, [authHeader, branchId]);
+  const { policy, error: feeError, refresh } = useBranchFees(branchId, "staff", authHeader);
+  const [damageId, setDamageId] = useState("");
+  const [shownPolicy, setShownPolicy] = useState("");
+  const revision = JSON.stringify(policy);
+  const damageRules = policy?.rules.filter(r => r.kind === "damage") ?? [];
+  const selected = damageRules.find(r => r.id === damageId);
+  const lateRule = policy?.rules.find(r => r.kind === "late");
+  const kmRule = policy?.rules.find(r => r.kind === "km");
   const [id, setId] = useState(""),
     [km, setKm] = useState(""),
     [returnAt, setReturnAt] = useState(futureDate(0)),
@@ -50,7 +42,7 @@ export function StaffCheckout() {
 const plan = bookings
   .filter(
     (x) =>
-      ready &&
+      ready && !!currentStaff &&
       x.dispatchViewer === currentStaff &&
       x.assignedStaffId === currentStaff &&
       [
@@ -76,7 +68,9 @@ const plan = bookings
       reason = "Chưa được thu hồi";
     } else if (!vehicle) {
       reason = "Thiếu thông tin xe";
-    } else if (!rates) {
+    } else if (!Number.isSafeInteger(x.checkin?.km)) {
+      reason = "Thiếu km bàn giao";
+    } else if (!policy || (feeError && !open)) {
       reason = "Chưa tải được bảng phí";
     }
 
@@ -92,29 +86,56 @@ const orders = plan
   .filter((row) => !row.reason)
   .map((row) => row.x);
 
-  const b = orders.find((o) => o.id === id) || orders[0],
+  const b = open ? orders.find((o) => o.id === id) : orders[0],
     car = db.vehicles.find((v) => v.id === b?.vehicleId);
   const safeReturnAt = Number.isFinite(new Date(returnAt).getTime())
     ? new Date(returnAt).toISOString()
     : new Date().toISOString();
-  const calculation =
-    b && rates
-      ? checkoutCost({ ...db, fees: rates }, b, Number(km) || b.checkin?.km || 0, safeReturnAt, damage, damageId)
-      : null;
+  const original = b?.checkin?.km ?? 0;
+  const validKm = km !== "" && Number.isSafeInteger(Number(km)) && Number(km) >= original && Number(km) <= 2147483647;
+  const calculation = b && policy ? checkoutCost({
+    ...db,
+    fees: policy.rules,
+    settings: {
+      ...db.settings,
+      kmPerDay: policy.kmPerDay,
+      refundEarlyHours: policy.refundEarlyHours,
+      earlyRefundPerHour: policy.earlyRefundPerHour,
+    },
+  }, b, validKm ? Number(km) : original, safeReturnAt, damage, damageId) : null;
+  const invalidTotal = !!calculation && (!Number.isSafeInteger(calculation.extraFee) || calculation.extraFee > 999999999999);
+  const blocked = !!feeError || !policy || invalidTotal || (damage && !selected);
 
-  useEffect(() => setSettled(false), [id, km, returnAt, damage, damageId]);
+  function chooseOrder(orderId: string) {
+    setId(orderId);
+    setKm("");
+    setReturnAt(futureDate(0));
+    setDamage(false);
+    setDamageId("");
+    setSettled(false);
+    setShownPolicy(revision);
+    setFuel(60);
+    setOpen(true);
+    void refresh();
+  }
+
+  useEffect(() => {
+    setSettled(false);
+    if (damageId && !selected) setDamageId("");
+  }, [id, km, returnAt, damage, damageId, revision, feeError, selected?.id]);
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!b || !car || !calculation) return;
-    if (damage && !damageId) {
+    if (submitting || !b || !car || !calculation || !policy || feeError || invalidTotal) return;
+    if (damage && !selected) {
       toast("Chọn mức bồi thường đang áp dụng.", "bad");
       return;
     }
     const f = new FormData(e.currentTarget),
       photo = getPhoto(f, "photo"),
       newKm = Number(km);
-    if (!Number.isFinite(newKm) || newKm < (b.checkin?.km || 0)) {
-      toast("Km trả xe không thể nhỏ hơn km lúc bàn giao.", "bad");
+    if (!validKm) {
+      toast("Nhập số km nguyên trên đồng hồ xe, không thấp hơn lúc bàn giao.", "bad");
       return;
     }
     if (!isImage(photo)) {
@@ -129,6 +150,12 @@ const orders = plan
     setSubmitting(true);
     try {
       if (!authHeader || !/^\d+$/.test(b.id)) throw Error("Đơn thuê không hợp lệ hoặc chưa đăng nhập.");
+      const latest = await refresh();
+      if (!latest || JSON.stringify(latest) !== revision) {
+        setSettled(false);
+        toast("Chưa xác nhận được mức phí hiện tại. Hãy kiểm tra lại bảng phí và quyết toán.", "bad");
+        return;
+      }
       const uploaded = await uploadImage(authHeader, photo!, "condition");
       await tnDriveApi.checkOut(authHeader, Number(b.id), {
         soKm: newKm,
@@ -170,6 +197,8 @@ const orders = plan
       setSettled(false);
       setOpen(false);
     } catch (err: any) {
+      setSettled(false);
+      void refresh();
       toast(err?.message || "Thu hồi xe thất bại.", "bad");
     } finally {
       setSubmitting(false);
@@ -184,10 +213,14 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
         <FormPopup
           inline
           open={open}
-          onOpenChange={setOpen}
+          onOpenChange={(next) => {
+            if (submitting) return;
+            if (next && b) chooseOrder(b.id);
+            else setOpen(false);
+          }}
           title="Thu hồi xe & quyết toán (Check-out)"
           trigger="Bắt đầu thu hồi xe"
-          disabled={!b || !car || !rates}
+          disabled={!b || !car || !policy || !!feeError || submitting}
         >
           {b && car ? (
             <form
@@ -204,10 +237,8 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                 Chọn đơn thuê
                 <select
                   value={b.id}
-                  onChange={(e) => {
-                    setId(e.target.value);
-                    setKm("");
-                  }}
+                  disabled={submitting}
+                  onChange={(e) => chooseOrder(e.target.value)}
                 >
                   {orders.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -221,6 +252,10 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                 Km khi trả
                 <input
                   type="number"
+                  min={original}
+                  max={2147483647}
+                  step={1}
+                  disabled={submitting}
                   value={km}
                   onChange={(e) => setKm(e.target.value)}
                   placeholder={String(b.checkin?.km || 0)}
@@ -231,6 +266,7 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                 Thời gian trả thực tế
                 <input
                   type="datetime-local"
+                  disabled={submitting}
                   value={returnAt}
                   onChange={(e) => setReturnAt(e.target.value)}
                   required
@@ -242,6 +278,7 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                   type="number"
                   min={0}
                   max={100}
+                  disabled={submitting}
                   value={fuel}
                   onChange={(e) => setFuel(Number(e.target.value))}
                   required
@@ -249,31 +286,53 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
               </label>
               <Upload label="Ảnh tình trạng xe khi trả" name="photo" required />
               <label className="check-field">
-                <input type="checkbox" checked={damage} onChange={(e) => setDamage(e.target.checked)} /> Phát hiện
-                hư hỏng cần bồi thường
+                <input type="checkbox" checked={damage} disabled={submitting}
+                  onChange={(e) => { setDamage(e.target.checked); setDamageId(""); }} />
+                Có hư hỏng hoặc phí vệ sinh
               </label>
               {damage && (
                 <label className="field">
                   Quy định bồi thường
-                  <select required value={damageId} onChange={(e) => setDamageId(e.target.value)}>
+                  <select required disabled={submitting} value={selected?.id ?? ""} onChange={(e) => setDamageId(e.target.value)}>
                     <option value="">Chọn khoản phí</option>
-                    {rates
-                      ?.filter((x) => x.kind === "damage")
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name} · {money(x.amount)}
-                        </option>
-                      ))}
+                    {damageRules.map(x => (
+                      <option key={x.id} value={x.id}>{x.name} · {money(x.amount)}</option>
+                    ))}
                   </select>
                 </label>
+              )}
+              {damage && !damageRules.length && (
+                <Notice type="warning">Chưa có mức bồi thường đang áp dụng. Hãy liên hệ quản lý chi nhánh.</Notice>
+              )}
+              {feeError ? (
+                <Notice type="error">Không thể xác minh bảng phí mới nhất.{" "}
+                  <button type="button" className="btn btn-secondary" onClick={() => void refresh()}>Tải lại</button>
+                </Notice>
+              ) : shownPolicy !== revision && (
+                <Notice type="warning">Bảng phí đã thay đổi. Hãy kiểm tra lại số tiền trước khi xác nhận.</Notice>
+              )}
+              {invalidTotal ? (
+                <Notice type="error">Tổng phụ phí vượt giới hạn lưu trữ. Hãy kiểm tra lại km và giờ trả.</Notice>
+              ) : calculation && calculation.kmFee > b.total && (
+                <Notice type="warning">Phí vượt km cao hơn tiền thuê. Kiểm tra số km trên đồng hồ xe khi trả.</Notice>
               )}
               <div className="fee-result">
                 <h3>Chi phí tự tính</h3>
                 <div>
-                  Phí trễ giờ <b>{money(calculation?.lateFee || 0)}</b>
+                  <span>{lateRule
+                    ? `${lateRule.name} · ${calculation?.lateHours} giờ × ${money(lateRule.amount)}`
+                    : "Trả trễ · Không áp dụng"}</span>
+                  <b>{money(calculation?.lateFee || 0)}</b>
                 </div>
                 <div>
-                  Phí vượt km <b>{money(calculation?.kmFee || 0)}</b>
+                  <span>Đã đi {validKm ? calculation?.travelled : "—"} km
+                    {kmRule && ` · Định mức ${calculation?.maxKm} km`}</span>
+                </div>
+                <div>
+                  <span>{kmRule
+                    ? `${kmRule.name} · ${calculation?.excessKm} km × ${money(kmRule.amount)}`
+                    : "Vượt km · Không áp dụng"}</span>
+                  <b>{money(calculation?.kmFee || 0)}</b>
                 </div>
                 <div>
                   Bồi thường <b>{money(calculation?.damageFee || 0)}</b>
@@ -287,14 +346,15 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                 </div>
               </div>
               <label className="check-field">
-                <input type="checkbox" checked={settled} onChange={(e) => setSettled(e.target.checked)} /> Đã thu
+                <input type="checkbox" disabled={blocked || !validKm || submitting} checked={settled}
+                  onChange={(e) => { setShownPolicy(revision); setSettled(e.target.checked); }} /> Đã thu
                 phụ phí / hoàn trả đủ theo đối soát
               </label>
               <Notice>
                 Hoàn thành Check-out sẽ đóng đơn thuê ngay (`hoan_thanh`) và chuyển xe sang trạng thái cần vệ sinh.
               </Notice>
               <FormActions
-  disabled={submitting}
+  disabled={submitting || blocked || !validKm || !settled}
   label={
     submitting
       ? "Đang quyết toán..."
@@ -308,6 +368,11 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
         </FormPopup>
       }
     >
+      {feeError && !open && (
+        <Notice type="error">Không tải được bảng phí. {feeError}{" "}
+          <button type="button" className="btn btn-secondary" onClick={() => void refresh()}>Tải lại</button>
+        </Notice>
+      )}
       <DataTable
   unit="đơn"
   headers={[
@@ -338,9 +403,7 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
         onClick={() => {
           if (reason || submitting) return;
 
-          setId(x.id);
-          setKm("");
-          setOpen(true);
+          chooseOrder(x.id);
         }}
       />,
     ]

@@ -13,6 +13,7 @@ import tndrive.api.dto.VehicleResponse;
 import tndrive.application.usecase.AccountUseCases;
 import tndrive.application.usecase.CatalogUseCases;
 import tndrive.domain.RentalPeriod;
+import tndrive.infrastructure.persistence.OnlineBookingChecks;
 
 import java.sql.ResultSet;
 import java.sql.Timestamp;
@@ -60,8 +61,15 @@ public class PublicController {
     public List<VehicleResponse> available(
             @RequestParam long branchId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
-        return catalog.search(branchId, new RentalPeriod(from, to)).stream().map(VehicleResponse::from).toList();
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(defaultValue = "false") boolean driver,
+            org.springframework.security.core.Authentication auth) {
+        var period = new RentalPeriod(from, to);
+        // Chỉ nhân viên đăng nhập mới tra lịch tại quầy sát giờ. Các API đặt online luôn kiểm tra lại.
+        boolean staff = auth != null && auth.isAuthenticated()
+                && auth.getAuthorities().stream().anyMatch(a -> "ROLE_STAFF".equals(a.getAuthority()));
+        if (!staff) OnlineBookingChecks.forBranch(jdbc, branchId, period, driver);
+        return catalog.search(branchId, period).stream().map(VehicleResponse::from).toList();
     }
 
     @GetMapping("/vehicles/{vehicleId}/reviews")

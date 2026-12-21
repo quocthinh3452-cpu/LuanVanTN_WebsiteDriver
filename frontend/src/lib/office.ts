@@ -61,3 +61,46 @@ export function saveOffice(name: string, bytes: Uint8Array) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+// Hai trang bảng công. Giữ nguyên excel() cho các báo cáo cũ.
+export function attendanceWorkbook(summary: (string | number)[][], detail: (string | number)[][]) {
+  const sheet = ns + "spreadsheetml/2006/main";
+  const worksheet = (data: (string | number)[][]) => {
+    const cols = data[0].map((h,i) => {
+      const width = Math.max(14,Math.min(44,data.reduce((w,r) => Math.max(w,String(r[i]).length + 4), String(h).length + 6)));
+      return `<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`;
+    }).join("");
+    const rows = data.map((r,i) => {
+      const cells = r.map(v => typeof v === "number"
+        ? `<c s="${Number.isInteger(v) ? 0 : 2}"><v>${v}</v></c>`
+        : `<c s="${i ? 0 : 1}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`).join("");
+      return `<row r="${i+1}" ht="${i ? 20 : 28}" customHeight="1">${cells}</row>`;
+    }).join("");
+    const last = String.fromCharCode(64 + data[0].length);
+    return `<worksheet xmlns="${sheet}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:${last}${data.length}"/></worksheet>`;
+  };
+  return pack("xl/workbook.xml", {
+    "xl/workbook.xml": "spreadsheetml.sheet.main",
+    "xl/styles.xml": "spreadsheetml.styles",
+    "xl/worksheets/sheet1.xml": "spreadsheetml.worksheet",
+    "xl/worksheets/sheet2.xml": "spreadsheetml.worksheet",
+  }, {
+    "xl/workbook.xml": `<workbook xmlns="${sheet}" xmlns:r="${rel}"><sheets><sheet name="Tổng hợp" sheetId="1" r:id="rId1"/><sheet name="Chi tiết ca" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="${ns}package/2006/relationships">
+      <Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/>
+      <Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/>
+      <Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/>
+    </Relationships>`,
+    "xl/styles.xml": `<styleSheet xmlns="${sheet}">
+      <numFmts count="1"><numFmt numFmtId="164" formatCode="0.00##"/></numFmts>
+      <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
+      <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF174E88"/><bgColor indexed="64"/></patternFill></fill></fills>
+      <borders count="1"><border/></borders>
+      <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+      <cellXfs count="3"><xf xfId="0" numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf xfId="0" numFmtId="0" fontId="1" fillId="2" borderId="0" applyFill="1" applyFont="1"><alignment vertical="center"/></xf><xf xfId="0" numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellXfs>
+      <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+    </styleSheet>`,
+    "xl/worksheets/sheet1.xml": worksheet(summary),
+    "xl/worksheets/sheet2.xml": worksheet(detail),
+  });
+}

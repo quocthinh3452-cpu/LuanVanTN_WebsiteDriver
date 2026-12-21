@@ -3,7 +3,8 @@ import { useState, type FormEvent } from "react";
 import type { FeeRule } from "@/lib/types";
 import { useScope, str, num } from "../shared/helpers";
 import { Panel, Field, Select, Notice, Pill, DataTable, FormActions, FormPopup, ActionIcon } from "../shared/UI";
-import { makeId, money, requirePositive } from "@/lib/rules";
+import { askConfirm } from "../shared/dialog";
+import { money } from "@/lib/rules";
 
 const KIND_META: Record<FeeRule["kind"], { label: string; unit: string }> = {
   late: { label: "Phạt trả trễ", unit: "/ giờ" },
@@ -12,9 +13,11 @@ const KIND_META: Record<FeeRule["kind"], { label: string; unit: string }> = {
 };
 
 export function FeeRules() {
-  const { db, branchId, mutate, toast } = useScope("manager");
+  const { db, branchId, command, toast } = useScope("manager");
   const [open, setOpen] = useState(false);
 
+  const [editing, setEditing] = useState<FeeRule | null>(null);
+  const [busy, setBusy] = useState(false);
   const rules = db.fees.filter((x) => x.branchId === branchId);
   const activeCount = rules.filter((x) => x.active).length;
 
@@ -28,6 +31,19 @@ export function FeeRules() {
     );
   }
 
+  async function save(action: "fee-save" | "fee-delete", data: object, old: FeeRule | null) {
+    if (busy || !command || (old && old.branchId !== branchId)) return false;
+    setBusy(true);
+    try {
+      return await command(action, {
+        ...data, branchId, create: !old, id: old?.id,
+        oldName: old?.name, oldKind: old?.kind, oldActive: old?.active, oldAmount: old?.amount,
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -35,67 +51,70 @@ export function FeeRules() {
       kind = str(f, "kind") as FeeRule["kind"],
       name = str(f, "name"),
       amount = num(f, "amount");
-    if (!name || !requirePositive(amount)) {
+    if (!name || !Number.isSafeInteger(amount) || amount < 1 || amount > 999999999999) {
       toast("Tên và đơn giá phụ phí phải hợp lệ.", "bad");
       return;
     }
-    if (hasActiveConflict(kind, name)) {
-      toast("Chi nhánh đã có quy tắc đang hiệu lực cùng loại. Hãy tắt quy tắc cũ trước.", "bad");
+    const active = editing?.active ?? true;
+    if (active && hasActiveConflict(kind, name, editing?.id)) {
+      toast(kind === "damage" ? "Tên hạng mục đã được áp dụng." : "Hãy tắt mức phí cùng loại đang áp dụng trước.", "bad");
       return;
     }
-    const fee: FeeRule = { id: makeId("FEE"), branchId, kind, name, amount, active: true };
-    if (!(await mutate((d) => ({ ...d, fees: [fee, ...d.fees] })))) return;
-    toast("Đã tạo quy tắc phụ phí.");
-    form.reset();
+    if (!await save("fee-save", { kind, name, amount, active }, editing)) return;
+    toast(editing ? "Đã cập nhật quy tắc phí." : "Đã tạo quy tắc phí.");
     setOpen(false);
+    setEditing(null);
   }
 
   async function toggleActive(rule: FeeRule) {
-    const nextActive = !rule.active;
-    if (nextActive && hasActiveConflict(rule.kind, rule.name, rule.id)) {
-      toast(
-        `Không thể bật lại vì đã có quy tắc "${KIND_META[rule.kind].label}" khác đang hiệu lực.`,
-        "bad",
-      );
+    if (!rule.active && hasActiveConflict(rule.kind, rule.name, rule.id)) {
+      toast("Đã có quy tắc cùng loại hoặc cùng tên đang áp dụng.", "bad");
       return;
     }
-    const ok = await mutate((d) => ({
-      ...d,
-      fees: d.fees.map((f) => (f.id === rule.id ? { ...f, active: nextActive } : f)),
-    }));
-    if (!ok) return;
-    toast(nextActive ? `Đã bật lại "${rule.name}".` : `Đã ngừng áp dụng "${rule.name}".`);
+    if (await save("fee-save", { active: !rule.active }, rule))
+      toast(rule.active ? "Đã ngừng áp dụng quy tắc." : "Đã bật lại quy tắc.");
+  }
+
+  async function remove(rule: FeeRule) {
+    if (!await askConfirm(`Xóa “${rule.name}” (${money(rule.amount)})? Các khoản đã quyết toán vẫn được giữ. Nếu muốn dùng lại, hãy chọn Tắt.`)) return;
+    if (await save("fee-delete", {}, rule)) toast("Đã xóa quy tắc phí.");
   }
 
   return (
     <Panel
       title={`Bảng phí chi nhánh (Đang áp dụng: ${activeCount} / ${rules.length})`}
-      subtitle="Phạt trả trễ và vượt km dùng để tính khi Check-out; các mục hư hỏng/vệ sinh để nhân viên chọn khi kiểm tra xe."
+      subtitle="Trả trễ và vượt km được tính tự động. Nhân viên chọn khoản hư hỏng hoặc vệ sinh khi thu hồi xe."
       action={
         <FormPopup
           inline
           open={open}
-          onOpenChange={setOpen}
-          title="Thiết lập quy định phụ phí"
+          disabled={busy}
+          onOpenChange={(next) => {
+            if (busy) return;
+            setEditing(null);
+            setOpen(next);
+          }}
+          title={editing ? "Sửa quy tắc phí" : "Thêm quy tắc phí"}
           trigger="Thêm quy tắc phí"
         >
-          <form onSubmit={submit} className="form-grid">
+          <form key={editing?.id ?? "new"} onSubmit={submit} className="form-grid">
             <Select
               name="kind"
               label="Loại phí"
+              defaultValue={editing?.kind ?? "damage"}
               options={[
                 { value: "late", label: "Phạt trả trễ (tính theo giờ)" },
                 { value: "km", label: "Vượt kilomet (tính theo km)" },
                 { value: "damage", label: "Hư hỏng / vệ sinh (tính theo lần)" },
               ]}
             />
-            <Field name="name" label="Tên hạng mục" placeholder="VD: Trả xe trễ, Vượt giới hạn km..." required />
-            <Field name="amount" label="Đơn giá (VNĐ)" type="number" min={1} required />
-            <FormActions label="Lưu quy tắc" />
+            <Field name="name" label="Tên hạng mục" maxLength={100} defaultValue={editing?.name} placeholder="VD: Trả xe trễ, Vượt giới hạn km..." required />
+            <Field name="amount" label="Đơn giá (VNĐ)" type="number" defaultValue={editing?.amount} min={1} step="1" max={999999999999} required />
+            <FormActions disabled={busy} label={busy ? "Đang lưu..." : editing ? "Lưu thay đổi" : "Lưu quy tắc"} />
           </form>
           <Notice>
-            Mỗi chi nhánh chỉ nên bật 1 quy tắc <b>Phạt trả trễ</b> và 1 quy tắc <b>Vượt kilomet</b> cùng lúc để
-            tránh chồng chéo khi tính tiền Check-out.
+            Mỗi chi nhánh được bật một mức trả trễ và một mức vượt km. Có thể bật nhiều hạng mục hư hỏng, vệ sinh khác tên.
+            {editing && !editing.active && " Hạng mục này vẫn tắt sau khi sửa."}
           </Notice>
         </FormPopup>
       }
@@ -112,21 +131,14 @@ export function FeeRules() {
             <Pill key={x.id} tone={x.active ? "green" : "red"}>
               {x.active ? "Hiệu lực" : "Ngừng"}
             </Pill>,
-            x.active ? (
-              <ActionIcon
-                key={x.id}
-                action="lock"
-                label="Tắt quy tắc phí"
-                onClick={() => toggleActive(x)}
-              />
-            ) : (
-              <ActionIcon
-                key={x.id}
-                action="unlock"
-                label="Bật lại quy tắc phí"
-                onClick={() => toggleActive(x)}
-              />
-            ),
+            <div className="row-actions" key={x.id}>
+              <ActionIcon action="edit" label="Sửa" showLabel disabled={busy}
+                onClick={() => { setEditing(x); setOpen(true); }} />
+              <ActionIcon action={x.active ? "lock" : "unlock"} label={x.active ? "Tắt" : "Bật"}
+                showLabel disabled={busy} onClick={() => toggleActive(x)} />
+              <ActionIcon action="delete" label="Xóa" destructive showLabel disabled={busy}
+                onClick={() => remove(x)} />
+            </div>,
           ];
         })}
       />

@@ -72,9 +72,10 @@ export interface KycVerifyResult {
 export const tnDriveApi = {
   // Public
   branches: () => apiFetch<ApiBranch[]>("/api/public/branches"),
-  availableVehicles: (branchId: number, from: string, to: string) =>
+  availableVehicles: (branchId: number, from: string, to: string, driver = false, staffAuth?: string) =>
     apiFetch<any[]>(
-      `/api/public/vehicles/available?branchId=${branchId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      `/api/public/vehicles/available?branchId=${branchId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&driver=${driver}`,
+      { authHeader: staffAuth, cache: "no-store" },
     ),
   register: (name: string, phone: string, password: string) =>
     apiFetch<{ customerId: number }>("/api/public/register", {

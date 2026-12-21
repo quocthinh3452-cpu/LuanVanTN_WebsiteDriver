@@ -173,7 +173,7 @@ assignedDriverId: r.driverId
               fuel: Number(r.checkinFuel ?? 100),
               photo: "checkin.jpg",
               collected: Math.max(0, total - deposit),
-              otp: "123456",
+              otp: "",
               at: r.checkinAt ? new Date(r.checkinAt).toISOString() : nowValue(),
             }
           : oldBooking?.checkin,
@@ -307,9 +307,9 @@ export function StaffKYC() {
   useEffect(() => {
     let live = true;
     setAvailableIds(null);
-    if (openWalkin && inRange)
+    if (openWalkin && inRange && authHeader)
       tnDriveApi
-        .availableVehicles(Number(branchId.slice(1)), walkinStart, walkinEnd)
+        .availableVehicles(Number(branchId.slice(1)), walkinStart, walkinEnd, false, authHeader)
         .then((rows) => {
           if (live) setAvailableIds(rows.map((x) => "v" + x.id));
         })
@@ -322,7 +322,7 @@ export function StaffKYC() {
     return () => {
       live = false;
     };
-  }, [openWalkin, inRange, branchId, walkinStart, walkinEnd]);
+  }, [openWalkin, inRange, branchId, walkinStart, walkinEnd, authHeader]);
   const carFree = !!selectedCar && inRange && !!availableIds?.includes(selectedCar.id);
   const quote =
     selectedCar && inRange

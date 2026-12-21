@@ -167,7 +167,23 @@ export type Voucher = {
   end: string;
   active: boolean;
 };
-export type Shift = { id: string; personId: string; branchId: string; start: string; end: string };
+export type Shift = {
+  id: string;
+  personId: string;
+  branchId: string;
+  start: string;
+  end: string;
+  personName?: string;
+  shiftNote?: string;
+  attendance?: "cho_xac_nhan" | "da_xac_nhan" | "vang";
+  actualStart?: string;
+  actualEnd?: string;
+  breakMinutes?: number;
+  attendanceNote?: string;
+  confirmedBy?: string;
+  confirmedById?: string;
+  confirmedAt?: string;
+};
 export type Task = {
   id: string;
   bookingId: string;
@@ -227,6 +243,10 @@ export type Settings = {
   depositPercent?: number;
   holdMinutes: number;
   cleaningBufferMinutes: number;
+  selfLeadHours?: number;
+  driverLeadHours?: number;
+  minRentalHours?: number;
+  branchHours?: Record<string, string>;
   kmPerDay: number;
   refundEarlyHours: number;
   earlyRefundPerHour: number;

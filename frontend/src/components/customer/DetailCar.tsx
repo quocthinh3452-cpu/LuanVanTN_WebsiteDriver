@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowRight, Star, ChevronLeft, ChevronRight } from "lucide-r
 import Link from "next/link";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Button, Pill } from "../shared/UI";
-import { futureHours } from "../shared/time";
+import { toLocalIso } from "@/lib/bookingWindow";
+import { useTripDates } from "./useBookingWindow";
 import { queryParam } from "../shared/helpers";
 import { apiFetch, tnDriveApi } from "@/lib/api";
 import { money } from "@/lib/rules";
@@ -22,47 +23,10 @@ interface VehicleReviewItem {
   managerReply: string;
 }
 
-function toInputDateTime(raw: string): string {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
-    return trimmed.slice(0, 16);
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(parsed);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
-}
-
-function toLocalIso(val: string): string {
-  const input = toInputDateTime(val);
-  return input ? `${input}:00` : "";
-}
-
-function isValidVnRange(start: string, end: string): boolean {
-  const sIso = toLocalIso(start);
-  const eIso = toLocalIso(end);
-  const s = sIso ? new Date(`${sIso}+07:00`).getTime() : NaN;
-  const e = eIso ? new Date(`${eIso}+07:00`).getTime() : NaN;
-  return Number.isFinite(s) && Number.isFinite(e) && s > Date.now() && e > s;
-}
-
 export function DetailCar() {
   const { db, publicVehicles, catalogError } = useStore(),
     router = useRouter();
   const [id, setId] = useState(""),
-    [start, setStart] = useState(futureHours(24)),
-    [end, setEnd] = useState(futureHours(72)),
     [avail, setAvail] = useState(false),
     [checking, setChecking] = useState(false),
     [checkError, setCheckError] = useState("");
@@ -74,16 +38,12 @@ export function DetailCar() {
   useEffect(() => {
     const rawId = (queryParam("xe") || "").trim();
     if (rawId) setId(/^\d+$/.test(rawId) ? `v${rawId}` : rawId);
-
-    const parsedStart = toInputDateTime(queryParam("start") || "");
-    const parsedEnd = toInputDateTime(queryParam("end") || "");
-    if (parsedStart) setStart(parsedStart);
-    if (parsedEnd) setEnd(parsedEnd);
   }, []);
 
   const v = publicVehicles?.find((item) => item.id === id);
   const branch = db.branches.find((b) => b.id === v?.branchId);
-  const rangeValid = isValidVnRange(start, end);
+  const { start, end, setStart, setEnd, service, windowInfo } = useTripDates(db.settings, v?.branchId || "");
+  const rangeValid = !windowInfo.error;
 
   useEffect(() => {
     let live = true;
@@ -95,7 +55,7 @@ export function DetailCar() {
     const vehicleId = v.id;
     setChecking(true);
     tnDriveApi
-      .availableVehicles(Number(v.branchId.slice(1)), toLocalIso(start), toLocalIso(end))
+      .availableVehicles(Number(v.branchId.slice(1)), toLocalIso(start), toLocalIso(end), service === "driver")
       .then((rows) => {
         if (live) setAvail(rows.some((r) => `v${r.id}` === vehicleId));
       })
@@ -111,7 +71,7 @@ export function DetailCar() {
     return () => {
       live = false;
     };
-  }, [v?.id, v?.branchId, start, end, rangeValid]);
+  }, [v?.id, v?.branchId, start, end, rangeValid, service, db.settings]);
 
   // Tải danh sách đánh giá công khai của xe từ Backend MySQL
   useEffect(() => {
@@ -165,9 +125,8 @@ export function DetailCar() {
   );
 
   const canBook = avail && !checking && rangeValid && !checkError;
-  const bookHref = `/customer/dat-xe?xe=${encodeURIComponent(v.id)}&start=${encodeURIComponent(
-    toInputDateTime(start)
-  )}&end=${encodeURIComponent(toInputDateTime(end))}`;
+  const tripQuery = new URLSearchParams({ xe: v.id, start, end, service, branch: v.branchId });
+  const bookHref = `/customer/dat-xe?${tripQuery}`;
 
   return (
     <div className="container public-page">
@@ -177,7 +136,7 @@ export function DetailCar() {
         desc={`${v.brand} · ${v.category} · ${v.seats} chỗ · ${v.plate}`}
         actions={
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Link href="/customer/tim-xe" className="btn btn-secondary">
+            <Link href={`/customer/tim-xe?${tripQuery}`} className="btn btn-secondary">
               <ArrowLeft size={16} /> Danh sách xe
             </Link>
             <Button disabled={!canBook} onClick={() => router.push(bookHref)}>
@@ -384,19 +343,19 @@ export function DetailCar() {
           <div className="big-price">
             {money(v.pricePerDay)} <small>/ ngày</small>
           </div>
-          <p>Kiểm tra ngày giờ trước khi giữ xe.</p>
+          <p>{windowInfo.hint}</p>
           <label className="field">
             Nhận xe
-            <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+            <input type="datetime-local" min={windowInfo.minStart} value={start} onChange={(e) => setStart(e.target.value)} />
           </label>
           <label className="field">
             Trả xe
-            <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <input type="datetime-local" min={windowInfo.minEnd} value={end} onChange={(e) => setEnd(e.target.value)} />
           </label>
           {checkError ? (
             <Pill tone="red">{checkError}</Pill>
           ) : !rangeValid ? (
-            <Pill tone="orange">Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận</Pill>
+            <Pill tone="orange">{windowInfo.error}</Pill>
           ) : checking ? (
             <Pill>Đang kiểm tra lịch...</Pill>
           ) : avail ? (
@@ -410,9 +369,11 @@ export function DetailCar() {
             </Button>
           </div>
           <div className="spacer-sm" />
-          <Link className="text-link" href={`/customer/dat-xe-nhanh?xe=${encodeURIComponent(v.id)}`}>
-            Đặt nhanh (không cần tài khoản) →
-          </Link>
+          {service === "self" && canBook && (
+            <Link className="text-link" href={`/customer/dat-xe-nhanh?${tripQuery}`}>
+              Đặt nhanh (không cần tài khoản) →
+            </Link>
+          )}
         </Panel>
       </div>
     </div>

@@ -20,6 +20,7 @@ import tndrive.application.usecase.BookingUseCases;
 import tndrive.domain.Booking;
 import tndrive.domain.HoldReceipt;
 import tndrive.domain.RentalPeriod;
+import tndrive.infrastructure.persistence.OnlineBookingChecks;
 import tndrive.infrastructure.ocr.FptAiOcrService;
 import tndrive.infrastructure.ocr.FptAiOcrService.OcrResult;
 
@@ -172,7 +173,9 @@ public class CustomerController {
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/customer/bookings/holds")
     public HoldResponse hold(Authentication auth, @Valid @RequestBody HoldRequest r) {
-        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), new RentalPeriod(r.from(), r.to()), r.voucherCode(), r.driver(), r.extras()));
+        var period = new RentalPeriod(r.from(), r.to());
+        OnlineBookingChecks.forVehicle(jdbc, r.vehicleId(), period, r.driver());
+        return HoldResponse.from(bookings.hold(auth.getName(), r.vehicleId(), period, r.voucherCode(), r.driver(), r.extras()));
     }
 
     public record QuickBookingRequest(@NotBlank String name,
@@ -190,8 +193,11 @@ public class CustomerController {
                                                       @RequestParam long vehicleId, @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
                                                       @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
                                                       @RequestParam org.springframework.web.multipart.MultipartFile file, jakarta.servlet.http.HttpServletRequest request) throws java.io.IOException {
-        if (!phone.matches("0[0-9]{9}") || name.isBlank() || name.length() > 100 || tempPassword.length() < 12 || tempPassword.length() > 64 || !from.isAfter(LocalDateTime.now()) || !to.isAfter(from))
+        if (!phone.matches("0[0-9]{9}") || name.isBlank() || name.length() > 100 || tempPassword.length() < 12 || tempPassword.length() > 64)
             throw new IllegalArgumentException("Thông tin đặt nhanh không hợp lệ");
+        // Đặt nhanh chỉ hỗ trợ tự lái. Kiểm tra trước khi tải ảnh hoặc tạo tài khoản.
+        var period = new RentalPeriod(from, to);
+        OnlineBookingChecks.forVehicle(jdbc, vehicleId, period, false);
         if (jdbc.queryForObject("SELECT COUNT(*) FROM tai_khoan WHERE so_dien_thoai=?", Integer.class, phone) > 0)
             throw new IllegalArgumentException("Số điện thoại đã có tài khoản, vui lòng đăng nhập");
         long now = System.currentTimeMillis();
@@ -204,7 +210,7 @@ public class CustomerController {
         jdbc.update("INSERT INTO tai_khoan(ho_ten,so_dien_thoai,mat_khau_hash,vai_tro,la_vang_lai,can_doi_mat_khau) VALUES(?,?,?,'khach_hang',1,1)", name.trim(), phone, encoder.encode(tempPassword));
         Long customerId = jdbc.queryForObject("SELECT ma_tai_khoan FROM tai_khoan WHERE so_dien_thoai=?", Long.class, phone);
         jdbc.update("INSERT INTO ho_so_kyc(ma_tai_khoan,anh_gplx_url,trang_thai) VALUES(?,?,'chua_gui')", customerId, url);
-        var hold = bookings.hold(phone, vehicleId, new RentalPeriod(from, to));
+        var hold = bookings.hold(phone, vehicleId, period);
         return java.util.Map.of("bookingId", hold.bookingId(), "total", hold.total(), "deposit", hold.deposit(), "expiresAt", hold.expiresAt(), "licensePhotoUrl", url);
     }
 

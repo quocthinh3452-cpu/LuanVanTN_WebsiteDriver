@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Search, Star, Plus, ChevronLeft, ChevronRight } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { VehicleCard, Heading, Panel, Notice, Empty } from "../shared/UI";
+import { bookingWindow, toInputDateTime, toLocalIso, type RentalMode } from "@/lib/bookingWindow";
+import { useBookingWindow } from "./useBookingWindow";
 import { days } from "@/lib/rules";
 import { apiFetch, tnDriveApi } from "@/lib/api";
 
@@ -49,44 +51,6 @@ function normalizeBranchId(raw: string | null): string {
   if (!raw) return "";
   const trimmed = raw.trim();
   return /^\d+$/.test(trimmed) ? `b${trimmed}` : trimmed;
-}
-
-function toInputDateTime(raw: string): string {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
-    return trimmed.slice(0, 16);
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(parsed);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
-  const hour = get("hour") === "24" ? "00" : get("hour");
-  return `${get("year")}-${get("month")}-${get("day")}T${hour}:${get("minute")}`;
-}
-
-function toLocalIso(val: string): string {
-  const input = toInputDateTime(val);
-  return input ? `${input}:00` : "";
-}
-
-function toVnEpoch(val: string): number {
-  const iso = toLocalIso(val);
-  return iso ? new Date(`${iso}+07:00`).getTime() : NaN;
-}
-
-function isValidVnRange(start: string, end: string): boolean {
-  const s = toVnEpoch(start);
-  const e = toVnEpoch(end);
-  return Number.isFinite(s) && Number.isFinite(e) && s > Date.now() && e > s;
 }
 
 function PaginationBar({
@@ -152,6 +116,7 @@ export function SearchCars() {
   const { db, publicVehicles, catalogError } = useStore(),
     router = useRouter();
 
+  const [service, setService] = useState<RentalMode>("self");
   const [branch, setBranch] = useState(""),
     [start, setStart] = useState(""),
     [end, setEnd] = useState(""),
@@ -173,6 +138,7 @@ export function SearchCars() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const qBranch = normalizeBranchId(params.get("branch"));
+    setService(params.get("service") === "driver" ? "driver" : "self");
     const qStart = params.get("start");
     const qEnd = params.get("end");
 
@@ -202,23 +168,30 @@ export function SearchCars() {
     if (!urlReady || !branch) return;
     const params = new URLSearchParams(window.location.search);
     params.set("branch", branch);
+    params.set("service", service);
     if (start) params.set("start", start);
     else params.delete("start");
     if (end) params.set("end", end);
     else params.delete("end");
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-  }, [urlReady, branch, start, end]);
+  }, [urlReady, branch, start, end, service]);
 
   // Reset về trang 1 mỗi khi đổi điều kiện lọc
   useEffect(() => {
     setCarPage(1);
-  }, [branch, start, end, brand, category, maxPrice, reloadKey]);
+  }, [branch, start, end, service, brand, category, maxPrice, reloadKey]);
 
   const hasStart = Boolean(start.trim());
   const hasEnd = Boolean(end.trim());
   const branchOnly = !hasStart && !hasEnd;
   const hasBothDates = hasStart && hasEnd;
-  const okay = hasBothDates && isValidVnRange(start, end);
+  const windowInfo = useBookingWindow(db.settings, branch, service, start, end);
+  const okay = hasBothDates && !windowInfo.error;
+  const tripQuery = new URLSearchParams({ service, branch });
+  if (okay) {
+    tripQuery.set("start", start);
+    tripQuery.set("end", end);
+  }
   const branchReady = /^b\d+$/.test(branch);
 
   useEffect(() => {
@@ -256,7 +229,7 @@ export function SearchCars() {
     if (!urlReady || branchOnly || !okay || !branchReady) return;
 
     tnDriveApi
-      .availableVehicles(Number(branch.slice(1)), toLocalIso(start), toLocalIso(end))
+      .availableVehicles(Number(branch.slice(1)), toLocalIso(start), toLocalIso(end), service === "driver")
       .then((rows) => {
         if (!live) return;
         setAvailableRows((rows || []) as unknown as ApiAvailableVehicle[]);
@@ -269,7 +242,7 @@ export function SearchCars() {
     return () => {
       live = false;
     };
-  }, [urlReady, branch, start, end, branchOnly, okay, branchReady, reloadKey]);
+  }, [urlReady, branch, start, end, branchOnly, okay, branchReady, reloadKey, service, db.settings]);
 
   const branchCatalog = useMemo(
     () => (publicVehicles || []).filter((v) => v.branchId === branch),
@@ -357,21 +330,16 @@ export function SearchCars() {
       setFormError("Vui lòng nhập đủ ngày giờ nhận và trả, hoặc để trống cả hai để chỉ lọc theo chi nhánh.");
       return;
     }
-    if (!isValidVnRange(start, end)) {
-      setFormError("Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận.");
+    const problem = bookingWindow(db.settings, branch, service, start, end).error;
+    if (problem) {
+      setFormError(problem);
       return;
     }
     setReloadKey((k) => k + 1);
   }
 
   function pick(id: string) {
-    if (okay) {
-      router.push(
-        `/customer/chi-tiet-xe?xe=${encodeURIComponent(id)}&start=${encodeURIComponent(toInputDateTime(start))}&end=${encodeURIComponent(toInputDateTime(end))}`
-      );
-      return;
-    }
-    router.push(`/customer/chi-tiet-xe?xe=${encodeURIComponent(id)}`);
+    router.push(`/customer/chi-tiet-xe?xe=${encodeURIComponent(id)}&${tripQuery}`);
   }
 
   const currentBranch = db.branches.find((b) => b.id === branch);
@@ -391,7 +359,7 @@ export function SearchCars() {
           />
         </div>
         <div className="tnd-page-top-actions">
-          <Link href="/customer/dat-xe" className="btn">
+          <Link href={`/customer/dat-xe?${tripQuery}`} className="btn">
             <Plus size={17} /> Tạo đơn đặt xe
           </Link>
         </div>
@@ -420,12 +388,20 @@ export function SearchCars() {
               </select>
             </label>
             <label className="field">
+              Hình thức thuê
+              <select value={service} onChange={(e) => setService(e.target.value === "driver" ? "driver" : "self")}>
+                <option value="self">Tự lái</option>
+                <option value="driver">Có tài xế</option>
+              </select>
+            </label>
+            <small>{windowInfo.hint}</small>
+            <label className="field">
               Ngày giờ nhận
-              <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+              <input type="datetime-local" min={windowInfo.minStart} value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
             <label className="field">
               Ngày giờ trả
-              <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+              <input type="datetime-local" min={windowInfo.minEnd} value={end} onChange={(e) => setEnd(e.target.value)} />
             </label>
             <label className="field">
               Loại xe
@@ -489,7 +465,7 @@ export function SearchCars() {
             </b>
             <span>
               {currentBranch?.name || "—"} ·{" "}
-              {branchOnly ? "Chưa lọc ngày giờ" : okay ? `${days(start, end)} ngày thuê` : "—"}
+              {branchOnly ? "Chưa lọc ngày giờ" : okay ? `${days(start + ":00+07:00", end + ":00+07:00")} ngày thuê` : "—"}
             </span>
           </div>
           {catalogError || searchError ? (
@@ -504,7 +480,7 @@ export function SearchCars() {
               desc="Nhập đủ ngày giờ nhận và trả, hoặc bấm xóa ngày giờ để xem toàn bộ xe của chi nhánh."
             />
           ) : !branchOnly && !okay ? (
-            <Empty title="Khoảng thời gian chưa hợp lệ" desc="Giờ nhận phải ở tương lai và giờ trả phải sau giờ nhận." />
+            <Empty title="Khoảng thời gian chưa hợp lệ" desc={windowInfo.error} />
           ) : !branchReady || (!branchOnly && !loadedApi) ? (
             <p role="status">Đang kiểm tra lịch xe...</p>
           ) : pagedCars.length ? (
