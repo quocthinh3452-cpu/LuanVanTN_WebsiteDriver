@@ -1,5 +1,5 @@
 import type { Shift } from "./types";
-
+//file này chứa các hàm tiện ích liên quan đến việc quản lý ca trực và chấm công trong hệ thống.
 // MySQL DATETIME là giờ Việt Nam. Chuỗi có Z hoặc múi giờ đã là một thời điểm tuyệt đối.
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
@@ -35,8 +35,8 @@ export function conflicts(all: Shift[], people: string[], start: string, end: st
 }
 
 export function defaults(now: number, month: string) {
-  const today = localMinute(now).slice(0,10);
-  const day = month > today.slice(0,7) ? month + "-01" : today;
+  const today = localMinute(now).slice(0, 10);
+  const day = month > today.slice(0, 7) ? month + "-01" : today;
   const rounded = Math.ceil(now / (15 * MINUTE)) * 15 * MINUTE;
   const start = Math.max(stamp(day + "T08:00"), Math.min(rounded, stamp(day + "T23:59")));
   const end = start === stamp(day + "T08:00") ? stamp(day + "T17:00") : start + 8 * 60 * MINUTE;
@@ -56,7 +56,7 @@ function sliceShift(s: Shift, first: number, next: number, now: number) {
     // để tổng phút hai tháng bằng chính xác tổng của ca qua đêm.
     const pauseAt = (t: number) => Math.round(pause * (t - a) / (b - a));
     for (let t = Math.max(a, first); t < Math.min(b, next);) {
-      const day = localMinute(t).slice(0,10);
+      const day = localMinute(t).slice(0, 10);
       const until = Math.min(b, next, stamp(day + "T00:00") + DAY);
       const deduction = pauseAt(until) - pauseAt(t);
       const minutes = Math.round((until - t) / MINUTE) - deduction;
@@ -66,17 +66,17 @@ function sliceShift(s: Shift, first: number, next: number, now: number) {
       t = until;
     }
   }
-  return { s, status: phase(s,now), begins, planned, paid, rest, dates };
+  return { s, status: phase(s, now), begins, planned, paid, rest, dates };
 }
 
 export type MonthLine = ReturnType<typeof sliceShift>;
 export function monthLines(shifts: Shift[], month: string, now: number) {
   const { first, next } = monthBounds(month);
   return shifts.filter(s => (stamp(s.start) < next && stamp(s.end) > first) ||
-      (s.attendance === "da_xac_nhan" && s.actualStart && s.actualEnd &&
-       stamp(s.actualStart) < next && stamp(s.actualEnd) > first))
-    .sort((a,b) => stamp(a.start) - stamp(b.start) || a.personId.localeCompare(b.personId))
-    .map(s => sliceShift(s,first,next,now));
+    (s.attendance === "da_xac_nhan" && s.actualStart && s.actualEnd &&
+      stamp(s.actualStart) < next && stamp(s.actualEnd) > first))
+    .sort((a, b) => stamp(a.start) - stamp(b.start) || a.personId.localeCompare(b.personId))
+    .map(s => sliceShift(s, first, next, now));
 }
 
 export function summarize(lines: MonthLine[]) {
@@ -85,7 +85,7 @@ export function summarize(lines: MonthLine[]) {
     const key = row.s.personId;
     const group = grouped.get(key) ?? [];
     group.push(row);
-    grouped.set(key,group);
+    grouped.set(key, group);
   }
   return Array.from(grouped, ([id, rows]) => ({
     id, name: rows[0].s.personName || id, rows,
@@ -93,8 +93,8 @@ export function summarize(lines: MonthLine[]) {
     confirmed: rows.filter(r => r.begins && r.status === "Đã xác nhận").length,
     absent: rows.filter(r => r.begins && r.status === "Vắng").length,
     pending: rows.filter(r => r.status === "Chờ xác nhận").length,
-    planned: rows.reduce((sum,r) => sum + r.planned,0),
-    paid: rows.reduce((sum,r) => sum + r.paid,0),
+    planned: rows.reduce((sum, r) => sum + r.planned, 0),
+    paid: rows.reduce((sum, r) => sum + r.paid, 0),
     dates: new Set(rows.flatMap(r => r.dates)).size,
-  })).sort((a,b) => a.name.localeCompare(b.name,"vi"));
+  })).sort((a, b) => a.name.localeCompare(b.name, "vi"));
 }

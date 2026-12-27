@@ -7,7 +7,7 @@ import tndrive.domain.Operator;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-
+//File quan trọng nhất. Chứa quy tắc phân ca, sửa/xóa, chống trùng, xác nhận công và các câu SQL ghi vào lich_lam_viec.
 // OperationsService.execute bao toàn bộ lệnh trong một giao dịch.
 final class ShiftOperations extends SqlSupport {
     private final Clock clock;

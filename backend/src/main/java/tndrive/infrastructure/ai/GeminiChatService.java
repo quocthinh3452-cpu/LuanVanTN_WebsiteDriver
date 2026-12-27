@@ -29,6 +29,7 @@ public class GeminiChatService {
     }
 
     private final RentalAnswers answers;
+    private final ChatFleet fleetChat;
     private final ChatAllowance allowance = new ChatAllowance(java.time.Clock.system(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
     @Value("${TN_CHAT_GUEST_DAILY:5}") private int guestLimit=5;
     @Value("${TN_CHAT_DEEP_DAILY:10}") private int deepLimit=10;
@@ -50,12 +51,17 @@ public class GeminiChatService {
 
     public GeminiChatService(
             JdbcTemplate jdbc,
+            tndrive.application.usecase.CatalogUseCases catalog,
             ObjectMapper objectMapper,
             @Value("${gemini.api-key:}") String apiKey,
             @Value("${gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl
     ) {
         this.jdbc = jdbc;
         this.answers = new RentalAnswers(jdbc);
+        this.fleetChat = new ChatFleet(catalog::branches, catalog::publicVehicles, (branch, period, driver) -> {
+            tndrive.infrastructure.persistence.OnlineBookingChecks.forBranch(jdbc,branch,period,driver);
+            return catalog.search(branch,period);
+        });
         this.objectMapper = objectMapper;
         this.restClient = RestClient.builder().requestFactory(requestFactory()).build();
         this.apiKey = apiKey == null ? "" : apiKey.trim();
@@ -225,12 +231,22 @@ public class GeminiChatService {
             var current=new RentalQuestion(msg);
             var guard=filter(current.text);
             if(guard!=null) return guard;
+            String outside=ChatFleet.outside(current);
+            if(outside!=null) return local(outside);
+            if(!guest && repeated("user:"+phone,current.text)) return local("Mình vừa nhận câu hỏi của bạn. Bạn chờ một chút nhé.");
+            if (!current.personal) {
+                String fleetReply=fleetChat.answer(msg,history);
+                if(fleetReply!=null) {
+                    if(guest) return allowance.answer("guest:"+ip,guestLimit,true,
+                            () -> new ChatReply(fleetReply,false,"guest-basic"));
+                    return local(fleetReply);
+                }
+            }
             var q=current.followUp(history);
             var topics=configuredTopics(cfg);
             String faq=current.faq(topics,current.inScope());
             if(!q.inScope() && faq==null) return local(GUIDE);
             if(guest && (current.personal || current.advanced || q.personal || q.advanced)) return login();
-            if(!guest && repeated("user:"+phone,current.text)) return local("Mình vừa nhận câu hỏi của bạn. Bạn chờ một chút nhé.");
             if(guest) return allowance.answer("guest:"+ip,guestLimit,true,()->{
                 String answer=faq!=null && !q.promo?faq:basic(q,cfg);
                 if(answer.isBlank()) return login();

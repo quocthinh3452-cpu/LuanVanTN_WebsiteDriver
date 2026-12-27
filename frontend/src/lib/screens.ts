@@ -1,3 +1,4 @@
+//file này chứa danh sách các màn hình trong hệ thống, được phân loại theo vai trò người dùng. Mỗi màn hình có các thuộc tính như slug, title, view, subtitle và required. Các màn hình này được sử dụng để xây dựng giao diện người dùng và điều hướng trong ứng dụng.
 import type { Role, Screen } from "./types";
 const make = (slug: string, title: string, view: Screen["view"], subtitle: string, required = true): Screen => ({
   slug,

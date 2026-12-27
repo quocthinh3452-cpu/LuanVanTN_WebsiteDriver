@@ -6,6 +6,8 @@ import org.springframework.stereotype.Repository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import tndrive.application.port.OperationsPort;
 import tndrive.domain.Operator;
+//file tra tài khoản đang hoạt động và chi nhánh đang làm việc.
+// Chuyển truy vấn đọc cho OperationsQueries, lệnh ghi cho OperationsCommands.
 @Repository
 public class JdbcOperationsAdapter extends SqlSupport implements OperationsPort {
     private final OperationsQueries queries;

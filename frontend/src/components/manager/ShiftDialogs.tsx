@@ -1,5 +1,7 @@
 "use client";
-
+//file này chứa các thành phần giao diện người dùng cho vai trò quản lý chi nhánh trong hệ thống.
+// Nó định nghĩa các màn hình khác nhau mà quản lý có thể truy cập, bao gồm tổng quan chi nhánh, quản lý nhân viên, 
+// phân công nhiệm vụ, thông tin chi nhánh, quản lý xe, lịch bảo dưỡng, hợp đồng và hóa đơn, doanh thu, voucher,
 import { useState, type FormEvent } from "react";
 import type { Shift } from "@/lib/types";
 import { conflicts, defaults, hours, localMinute, phase, showTime, stamp } from "@/lib/shiftAttendance";

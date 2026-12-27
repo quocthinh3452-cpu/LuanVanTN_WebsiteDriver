@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
+//file 	Các hàm dùng chung để đọc mã, thời gian, kiểm tra điều kiện và chạy SQL.
 abstract class SqlSupport {
     final JdbcTemplate db; final ObjectMapper json;
     SqlSupport(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json;}

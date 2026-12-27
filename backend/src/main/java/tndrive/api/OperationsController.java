@@ -3,6 +3,7 @@ import java.util.Map;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import tndrive.application.usecase.OperationsService;
+//file này hận POST, lấy người đăng nhập từ Authentication, tên lệnh từ URL và dữ liệu từ JSON.
 @RestController
 @RequestMapping({"/api/manager/operations","/api/admin/operations"})
 public class OperationsController {

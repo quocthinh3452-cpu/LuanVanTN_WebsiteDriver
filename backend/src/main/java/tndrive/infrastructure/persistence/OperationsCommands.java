@@ -6,7 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tndrive.application.usecase.AccountUseCases;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import tndrive.domain.Operator;
-
+//file này để SQL lấy lịch và nối tai_khoan hai lần để lấy tên nhân viên và tên người duyệt.
 final class OperationsCommands extends SqlSupport {
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     // Cùng quy tắc với Assignment.tsx. Đúng 30 phút được coi là hai lịch liền nhau.

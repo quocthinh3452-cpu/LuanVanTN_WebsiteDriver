@@ -36,6 +36,8 @@ export function Chat() {
 
   const [quota, setQuota] = useState<{ left: number; limit: number } | null>(null);
   const [text, setText] = useState("");
+  const [timing, setTiming] = useState({ count: 0, sum: 0, last: 0, errors: 0 });
+  const [configMs, setConfigMs] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [guestTopics, setGuestTopics] = useState<string[]>([
     "Bảng giá xe 5 chỗ và 7 chỗ hiện có?",
@@ -46,6 +48,7 @@ export function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isLoggedIn)]);
 
   useEffect(() => {
+    setTiming({ count: 0, sum: 0, last: 0, errors: 0 });
     setQuota(null);
     setMessages([welcomeMessage(isLoggedIn)]);
     setText("");
@@ -57,14 +60,19 @@ export function Chat() {
     };
   }, [session?.personId, isLoggedIn]);
   useEffect(() => {
+    let live = true;
+    const start = performance.now();
     tnDriveApi
       .publicChatConfig()
       .then((cfg) => {
+        if (!live) return;
+        setConfigMs(performance.now() - start);
         if (Array.isArray(cfg.guestTopics) && cfg.guestTopics.length > 0) {
           setGuestTopics(cfg.guestTopics.map((t) => t.question));
         }
       })
-      .catch(() => {});
+      .catch(() => { if (live) setConfigMs(-1); });
+    return () => { live = false; };
   }, []);
 
   useEffect(() => {
@@ -96,6 +104,7 @@ export function Chat() {
     last.current = { question: key, at: now };
     const controller = new AbortController();
     active.current = controller;
+    const started = performance.now();
     const timer = window.setTimeout(() => controller.abort(), 13000);
     setMessages((prev) => [...prev, { who: "me", message: query }]);
     setText("");
@@ -115,11 +124,13 @@ export function Chat() {
           method: "POST",
           ...(member ? { authHeader: member } : {}),
           signal: controller.signal,
-          body: JSON.stringify({ message: query, history: member ? history : history.filter(t => t.role === "user").slice(-1) }),
+          body: JSON.stringify({ message: query, history }),
         },
       );
       if (active.current !== controller) return;
       if (typeof res?.reply !== "string" || !res.reply.trim()) throw new Error();
+      const elapsed = performance.now() - started;
+      setTiming(t => ({ ...t, count: t.count + 1, sum: t.sum + elapsed, last: elapsed }));
       if (typeof res.remaining === "number" && typeof res.dailyLimit === "number") {
         setQuota({ left: res.remaining, limit: res.dailyLimit });
       }
@@ -129,6 +140,7 @@ export function Chat() {
       ]);
     } catch {
       if (active.current !== controller) return;
+      setTiming(t => ({ ...t, errors: t.errors + 1 }));
       last.current = { question: "", at: 0 };
       setText(query);
       hint(
@@ -201,6 +213,7 @@ export function Chat() {
               disabled={sending}
               style={{ marginLeft: "auto" }}
               onClick={() => {
+                setTiming({ count: 0, sum: 0, last: 0, errors: 0 });
                 setMessages([welcomeMessage(isLoggedIn)]);
                 setText("");
                 last.current = { question: "", at: 0 };
@@ -225,12 +238,22 @@ export function Chat() {
             {sending && (
               <div className="chat-bubble bot">
                 {isLoggedIn
-                  ? "Gemini đang phân tích dữ liệu và soạn câu trả lời..."
+                  ? "TN DRIVE đang xử lý câu hỏi..."
                   : "Đang tra cứu thông tin cơ bản..."}
               </div>
             )}
             <div ref={bottomRef} />
           </div>
+          <details style={{fontSize: 13, padding: "8px 16px", lineHeight: 1.6}}>
+            <summary style={{cursor: "pointer"}}>Tra lịch xe và thời gian phản hồi</summary>
+            <p>Ví dụ: Xe 5 chỗ Bình Tân từ 26/12/2030 08:00 đến 27/12/2030 17:00.
+              Thay ngày giờ theo nhu cầu (giờ Việt Nam). Mặc định tự lái.</p>
+            <p>Tải cấu hình: {configMs === null ? "đang tải" : configMs < 0 ? "lỗi" : Math.round(configMs) + " ms"}
+              {" · "}Lỗi kết nối hoặc quá hạn: {timing.errors}</p>
+            <p>{timing.count ? "Gần nhất: " + Math.round(timing.last) + " ms · Trung bình: " +
+              Math.round(timing.sum / timing.count) + " ms (" + timing.count + " phản hồi)" : "Chưa có phản hồi."}</p>
+            <small>Tính từ khi gửi đến khi nhận nội dung trong phiên này, gồm cả trả lời tự động. Làm mới cuộc trò chuyện để đo lại.</small>
+          </details>
           {quota && (
             <p role="status" style={{ fontSize: 13, padding: "10px 16px 0" }}>
               Hôm nay còn <b>{quota.left}/{quota.limit}</b> lượt {isLoggedIn ? "tư vấn chuyên sâu" : "hỏi cơ bản"}.

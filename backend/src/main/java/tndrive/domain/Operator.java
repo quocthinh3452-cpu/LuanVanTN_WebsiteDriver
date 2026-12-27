@@ -1,4 +1,6 @@
 package tndrive.domain;
+//file Giữ mã tài khoản, vai trò, chi nhánh. branch() từ chối quản lý chưa có chi nhánh;
+// checkBranch() chặn thao tác ngoài phạm vi.
 public record Operator(long id, String role, Long branchId) {
     public boolean admin(){ return "quan_tri".equals(role); }
     public long branch(){ if(branchId==null) throw new SecurityException("Chưa được phân chi nhánh"); return branchId; }

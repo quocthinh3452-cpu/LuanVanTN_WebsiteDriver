@@ -1,0 +1,426 @@
+diff --git a/backend/src/main/java/tndrive/infrastructure/ai/ChatFleet.java b/backend/src/main/java/tndrive/infrastructure/ai/ChatFleet.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2f749416dd97d894b7680bfdb4ebd74efcd5c73
+--- /dev/null
++++ b/backend/src/main/java/tndrive/infrastructure/ai/ChatFleet.java
+@@ -0,0 +1,204 @@
++package tndrive.infrastructure.ai;
++
++import java.time.*;
++import java.time.format.*;
++import java.util.*;
++import java.util.regex.Pattern;
++import java.util.function.Supplier;
++import tndrive.domain.*;
++import static tndrive.infrastructure.ai.RentalQuestion.*;
++import tndrive.infrastructure.ai.GeminiChatService.ChatTurn;
++
++/** Chat chỉ đọc danh mục. Kiểm tra lịch qua cùng nghiệp vụ với trang Tìm xe. */
++final class ChatFleet {
++    interface Search { List<Vehicle> find(long branch, RentalPeriod period, boolean driver); }
++    private final Supplier<List<Branch>> branches;
++    private final Supplier<List<CatalogVehicle>> cars;
++    private final Search search;
++    ChatFleet(Supplier<List<Branch>> branches, Supplier<List<CatalogVehicle>> cars, Search search) {
++        this.branches=branches;
++        this.cars=cars;
++        this.search=search;
++    }
++
++    static String outside(RentalQuestion q) {
++        if (q.has("mioto","mi oto","chungxe","chung xe","sigo","kayak","avis","hertz","grab",
++                "cong ty khac","ben khac","don vi cho thue khac","app khac","dich vu khac ngoai tn drive","doi thu","don vi khac","hang khac cho thue","nha xe khac")
++                || q.text.matches(".*\\bcong ty (?!tn drive\\b|minh\\b|ban\\b|co\\b|cho\\b|o\\b|dang\\b|nay\\b)[a-z0-9]+.*"))
++            return "Mình chỉ có thông tin của TN DRIVE nên chưa thể báo giá hoặc xác nhận dịch vụ bên khác. Bạn cần xe mấy chỗ tại TN DRIVE?";
++        if (q.has("xe may","xe gan may","xe 2 banh","xe hai banh","xe dap dien","xe ba banh","xe om","xe khach lien tinh","xe du lich 45 cho","xe dau keo","xe cuu thuong","tau hoa","cano","xe tay ga","xe dap","mo to","xe tai","xe container",
++                "xe buyt","may bay","tau thuyen","xe khach","xe ba gac","xe dien hai banh"))
++            return "Mình chỉ tra cứu ô tô trong danh mục cho thuê TN DRIVE. Bạn muốn tìm ô tô mấy chỗ?";
++        return null;
++    }
++
++    private static final Pattern TIME=Pattern.compile(
++        "(?<!\\d)(\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{2}-\\d{2})[ Tt]+(\\d{1,2})[:hH](\\d{2})(?!\\d)");
++    private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT);
++    private static final DateTimeFormatter DISPLAY=DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
++    private static final String HELP="Để kiểm tra lịch, gửi tên chi nhánh và đủ hai mốc theo giờ Việt Nam. Ví dụ: Bình Tân từ 26/12/2030 08:00 đến 27/12/2030 17:00. Bạn thay ngày giờ theo nhu cầu nhé.";
++    private static final Pattern NAME=Pattern.compile(
++        "\\b(?:cho thue|thue|dong xe|hang xe|co xe|tim xe|gia xe|con xe|co) (?:xe |o to )?([a-z][a-z0-9]{2,24})(?= (?:khong|ko|chua|tai|o|gia|bao nhieu|nao|con|tu|duoc|voi|ben|thi|nua)|$)");
++    private static final Set<String> COMMON=Set.of(("khong con nao gia bao cho tai gia dinh chi nhanh ngay hom toi mai " +
++        "sang chieu dem re hon khac the duoc diem dat giay thu tuc dich vu nhieu muon can thue giup minh ban " +
++        "trong san hay tot phu hop tim tam duoi tren khoang tien coc xang dien dang ky tra nhu nao xe " +
++        "gioi han tai lai nang ngan sach giam khuyen mai bien so hang loai dong mau gi tu van lich " +
++        "binh vap quan go tai sao ben them chua vao ngay mai nay may ghe nao bat buoc cach cho uudai voucher")
++        .lines().flatMap(s -> Arrays.stream(s.split(" "))).distinct().toArray(String[]::new));
++    private static final List<String> EXTRA_BRANDS=List.of("lamborghini","ferrari","porsche","mercedes","audi","bmw","lexus",
++            "bugatti","mclaren","rolls royce","bentley","tesla","maserati","land rover","range rover","byd","subaru","volvo");
++    static String requested(RentalQuestion q) {
++        for(String make:EXTRA_BRANDS) if(q.has(make)) return make;
++        var match=NAME.matcher(q.text);
++        while(match.find()) if(!COMMON.contains(match.group(1))) return match.group(1);
++        return "";
++    }
++    private static boolean other(RentalQuestion q) {
++        return q.has("xe khac","mau khac","mau nao khac","xe nao khac","doi xe","loai khac","re hon","con mau nao");
++    }
++    private static boolean wantsTime(RentalQuestion q) {
++        return q.has("lich trong","kiem tra lich","trong lich","con trong","xe trong","ngay mai","cuoi tuan","hom nay","ngay kia");
++    }
++    private static String label(Branch b) {
++        return normalize(b.name()).replaceFirst("^(tn drive |chi nhanh )+","");
++    }
++    private static String description(CatalogVehicle c) {
++        return normalize(c.brand()+" "+c.name()+" "+c.category());
++    }
++    private static Set<String> tags(RentalQuestion q,List<CatalogVehicle> all) {
++        Set<String> result=new LinkedHashSet<>();
++        for(String t:VEHICLES) if(q.has(t)) result.add(t);
++        for(var c:all) for(String field:List.of(c.name(),c.brand(),c.category())) {
++            String t=normalize(field);
++            if(!t.isBlank() && q.has(t)) result.add(t);
++        }
++        return result;
++    }
++    private static boolean locationOnly(String text,List<Branch> places) {
++        return places.stream().anyMatch(b -> text.matches("(?:(?:o|tai) )?(?:chi nhanh )?"+Pattern.quote(label(b))+"(?: thi sao)?"));
++    }
++
++    // Trả null để chuyển câu hỏi khác cho bộ xử lý hiện có.
++    String answer(String message, List<ChatTurn> history) {
++        var times=TIME.matcher(message);
++        String clean=times.replaceAll(" ");
++        var current=new RentalQuestion(clean);
++        boolean dates=!clean.equals(message) || message.matches("(?s).*\\d{1,2}/\\d{1,2}.*");
++        if(current.personal || current.promo || current.documents || current.fees || current.deposit ||
++           current.has("dia chi","lien he","hotline","so dien thoai","gio mo cua","sdt","o dau")) return null;
++        boolean alt=other(current);
++        boolean follow=alt || current.branch || dates || current.budget>0 || current.seats>0 || wantsTime(current);
++        if(!follow && !current.fleet && requested(current).isEmpty() && !current.has("thue","xe","o to")) return null;
++        var places=branches.get();
++        boolean onlyPlace=locationOnly(current.text,places);
++        var turns=history==null ? List.<ChatTurn>of() : history.subList(Math.max(0,history.size()-6),history.size());
++        String prior="", previousDates="", priorLocation="";
++        var excluded=new HashSet<String>();
++        for(int i=turns.size()-1; i>=0 && follow; i--) {
++            var turn=turns.get(i);
++            if(turn==null || turn.text()==null || turn.text().length()>1500) continue;
++            if(!"user".equals(turn.role()) || turn.text().length()>500) continue;
++            String before=TIME.matcher(turn.text()).replaceAll(" ");
++            String n=normalize(before);
++            if(!before.equals(turn.text()) && previousDates.isBlank()) previousDates=turn.text();
++            if(locationOnly(n,places)) { if(priorLocation.isBlank()) priorLocation=n; continue; }
++            if(other(new RentalQuestion(n)) || n.isBlank()) continue;
++            prior=before;
++            break;
++        }
++        var prev=new RentalQuestion(prior);
++        if(onlyPlace && prior.isBlank() && previousDates.isBlank()) return null;
++        var all=cars.get();
++        if(alt) {
++            // Chỉ dùng lịch sử làm tiêu chí loại trừ, không lấy giá/độ sẵn sàng từ lời bot.
++            for(var turn:turns) {
++                if(turn==null || !"bot".equals(turn.role()) || turn.text()==null || turn.text().length()>1500) continue;
++                String response=normalize(turn.text());
++                for(var car:all) {
++                    String model=normalize(car.name());
++                    if(!model.isBlank() && matchesAny(response,model)) excluded.add(model);
++                }
++            }
++        }
++        Set<String> names=tags(current,all);
++        String unknown=requested(current);
++        boolean inherited=names.isEmpty() && unknown.isEmpty() && (onlyPlace || dates || alt || current.seats>0 || current.budget>0 || wantsTime(current));
++        if(inherited && !alt && !prev.personal && !prev.promo && !prev.documents) {
++            names.addAll(tags(prev,all));
++            unknown=requested(prev);
++        }
++        String target=unknown;
++        if(!target.isBlank() && all.stream().noneMatch(c -> matchesAny(description(c),target))) {
++            names.clear();
++        }
++        if(names.isEmpty() && !unknown.isBlank()) {
++            String at=places.stream().filter(b->current.has(label(b))).map(b->" tại "+b.name()).findFirst().orElse("");
++            String display=Character.toUpperCase(unknown.charAt(0))+unknown.substring(1);
++            return "Chưa tìm thấy “"+display+"” trong danh mục ô tô của TN DRIVE"+at+". Bạn có thể kiểm tra tên xe hoặc hỏi xe khác theo số chỗ và ngân sách.";
++        }
++        if(onlyPlace && names.isEmpty() && !prev.fleet && previousDates.isEmpty()) return null;
++        if(!dates && !alt && names.isEmpty() && !wantsTime(current) && !(onlyPlace && (prev.fleet || !previousDates.isEmpty()))) return null;
++        if(!dates && !alt && !onlyPlace && current.advanced && !wantsTime(current) && !names.isEmpty()
++                && all.stream().anyMatch(c -> names.stream().allMatch(t -> matchesAny(description(c),t)))) return null;
++        if(!dates && !alt && !onlyPlace && names.isEmpty() && !current.fleet && !current.has("xe","lich trong","kiem tra lich")) return null;
++        var selected=places.stream().filter(b->current.has(label(b))).toList();
++        if(selected.isEmpty() && follow) {
++            var old=new RentalQuestion(priorLocation.isEmpty()?prior:priorLocation);
++            selected=places.stream().filter(b->old.has(label(b))).toList();
++        }
++        // Giữ số chỗ và ngân sách khi khách bổ sung ngày giờ hoặc đổi mẫu.
++        var q=current;
++        if(inherited && !prior.isBlank() && !prev.personal && !prev.promo) {
++            String extra="";
++            if(current.seats==0 && prev.seats>0) extra+=" "+prev.seats+(prev.people?" nguoi":" cho");
++            if(current.budget==0 && prev.budget>0) extra+=(prev.has("duoi")?" duoi ":" toi da ")+prev.budget+" dong";
++            if(!extra.isBlank()) q=new RentalQuestion(clean+extra);
++        }
++        boolean driver=current.has("co tai xe","kem tai xe","co nguoi lai","co lai")
++                || (inherited && !current.has("tu lai") && prev.has("co tai xe","kem tai xe","co nguoi lai","co lai"));
++        boolean alternatives=names.size()>1 && current.has("hoac","hay","va","voi","vs","so sanh");
++        var matching=all.stream().filter(c->alternatives ? names.stream().anyMatch(t->matchesAny(description(c),t))
++                : names.stream().allMatch(t->matchesAny(description(c),t))).toList();
++        if(!names.isEmpty() && matching.isEmpty()) return "Chưa tìm thấy hãng hoặc dòng xe này trong danh mục TN DRIVE. Bạn muốn xem xe khác không?";
++        Set<String> allowed=new HashSet<>();
++        String header="Xe đang sẵn sàng theo danh mục, chưa kiểm tra lịch thuê";
++        boolean scheduled=dates || ((alt || onlyPlace) && !previousDates.isEmpty());
++        if(!scheduled && (wantsTime(current) || (onlyPlace && wantsTime(prev)))) return HELP;
++        if(scheduled) {
++            var m=TIME.matcher(dates?message:previousDates);
++            List<LocalDateTime> points=new ArrayList<>();
++            try {
++                while(m.find()) {
++                    LocalDate d=LocalDate.parse(m.group(1),m.group(1).contains("/")?DATE:DateTimeFormatter.ISO_LOCAL_DATE);
++                    points.add(d.atTime(Integer.parseInt(m.group(2)),Integer.parseInt(m.group(3))));
++                }
++                if(points.size()!=2 || selected.size()!=1) return HELP;
++                var period=new RentalPeriod(points.get(0),points.get(1));
++                var branch=selected.get(0);
++                for(var v:search.find(branch.id(),period,driver)) allowed.add("v"+v.id());
++                header="Xe trống tại "+branch.name()+" từ "+DISPLAY.format(period.start())+" đến "+DISPLAY.format(period.end())
++                    +" (giờ Việt Nam, "+(driver?"có tài xế, chưa xác nhận tài xế":"tự lái")+")";
++            } catch(DateTimeException ex) { return "Ngày hoặc giờ không hợp lệ. "+HELP; }
++              catch(IllegalArgumentException ex) { return ex.getMessage(); }
++        }
++        Map<String,String> locations=new HashMap<>();
++        for(var b:selected.isEmpty()?places:selected) locations.put("b"+b.id(),b.name());
++        var out=new ArrayList<String>();
++        var shown=new HashSet<String>();
++        matching=new ArrayList<>(matching);
++        matching.sort(Comparator.comparing(CatalogVehicle::pricePerDay));
++        for(var c:matching) {
++            if(!locations.containsKey(c.branchId()) || (scheduled?!allowed.contains(c.id()):!"ready".equals(c.status()))) continue;
++            String model=normalize(c.name());
++            if(alt && (excluded.contains(model) || (excluded.isEmpty() && prev.has(model)))) continue;
++            if(q.seats>0 && (q.people?c.seats()<q.seats+(driver?1:0):c.seats()!=q.seats)) continue;
++            long price=c.pricePerDay().longValue()+(driver?350000L:0L);
++            if(q.budget>0 && (q.has("duoi")?price>=q.budget:price>q.budget)) continue;
++            if(!shown.add(model)) continue;
++            out.add("• "+c.name()+" · "+c.seats()+" chỗ · "+locations.get(c.branchId())+" · "+String.format(Locale.US,"%,d",price).replace(',','.')+" ₫/ngày");
++            if(out.size()==5) break;
++        }
++        if(out.isEmpty()) return (alt?"Chưa có mẫu khác":"Chưa có xe")+(scheduled?" trống trong khung giờ này":" sẵn sàng")+" khớp tiêu chí. Bạn thử đổi chi nhánh hoặc thời gian nhé.";
++        return header+":\n"+String.join("\n",out)+"\n"+(scheduled?"Kết quả tại lúc tra cứu, chưa giữ xe.":"Để kiểm tra lịch, gửi chi nhánh và giờ nhận – trả theo mẫu DD/MM/YYYY HH:mm.");
++    }
++}
+diff --git a/backend/src/main/java/tndrive/infrastructure/ai/GeminiChatService.java b/backend/src/main/java/tndrive/infrastructure/ai/GeminiChatService.java
+index 9412c398929c502d97537ae9987934f9d42c12c6..015b2cffec0ffdc4cd81910c20ea2eb013768597 100644
+--- a/backend/src/main/java/tndrive/infrastructure/ai/GeminiChatService.java
++++ b/backend/src/main/java/tndrive/infrastructure/ai/GeminiChatService.java
+@@ -29,6 +29,7 @@ public class GeminiChatService {
+     }
+ 
+     private final RentalAnswers answers;
++    private final ChatFleet fleetChat;
+     private final ChatAllowance allowance = new ChatAllowance(java.time.Clock.system(java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+     @Value("${TN_CHAT_GUEST_DAILY:5}") private int guestLimit=5;
+     @Value("${TN_CHAT_DEEP_DAILY:10}") private int deepLimit=10;
+@@ -50,12 +51,17 @@ public class GeminiChatService {
+ 
+     public GeminiChatService(
+             JdbcTemplate jdbc,
++            tndrive.application.usecase.CatalogUseCases catalog,
+             ObjectMapper objectMapper,
+             @Value("${gemini.api-key:}") String apiKey,
+             @Value("${gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl
+     ) {
+         this.jdbc = jdbc;
+         this.answers = new RentalAnswers(jdbc);
++        this.fleetChat = new ChatFleet(catalog::branches, catalog::publicVehicles, (branch, period, driver) -> {
++            tndrive.infrastructure.persistence.OnlineBookingChecks.forBranch(jdbc,branch,period,driver);
++            return catalog.search(branch,period);
++        });
+         this.objectMapper = objectMapper;
+         this.restClient = RestClient.builder().requestFactory(requestFactory()).build();
+         this.apiKey = apiKey == null ? "" : apiKey.trim();
+@@ -225,12 +231,22 @@ public class GeminiChatService {
+             var current=new RentalQuestion(msg);
+             var guard=filter(current.text);
+             if(guard!=null) return guard;
++            String outside=ChatFleet.outside(current);
++            if(outside!=null) return local(outside);
++            if(!guest && repeated("user:"+phone,current.text)) return local("Mình vừa nhận câu hỏi của bạn. Bạn chờ một chút nhé.");
++            if (!current.personal) {
++                String fleetReply=fleetChat.answer(msg,history);
++                if(fleetReply!=null) {
++                    if(guest) return allowance.answer("guest:"+ip,guestLimit,true,
++                            () -> new ChatReply(fleetReply,false,"guest-basic"));
++                    return local(fleetReply);
++                }
++            }
+             var q=current.followUp(history);
+             var topics=configuredTopics(cfg);
+             String faq=current.faq(topics,current.inScope());
+             if(!q.inScope() && faq==null) return local(GUIDE);
+             if(guest && (current.personal || current.advanced || q.personal || q.advanced)) return login();
+-            if(!guest && repeated("user:"+phone,current.text)) return local("Mình vừa nhận câu hỏi của bạn. Bạn chờ một chút nhé.");
+             if(guest) return allowance.answer("guest:"+ip,guestLimit,true,()->{
+                 String answer=faq!=null && !q.promo?faq:basic(q,cfg);
+                 if(answer.isBlank()) return login();
+diff --git a/backend/src/test/java/tndrive/infrastructure/ai/ChatFleetTest.java b/backend/src/test/java/tndrive/infrastructure/ai/ChatFleetTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bcf50363490bcbaaa22d8a8787b1b40612e2d74
+--- /dev/null
++++ b/backend/src/test/java/tndrive/infrastructure/ai/ChatFleetTest.java
+@@ -0,0 +1,51 @@
++package tndrive.infrastructure.ai;
++
++import java.util.*;
++import java.math.BigDecimal;
++import tndrive.domain.*;
++import tndrive.infrastructure.ai.GeminiChatService.ChatTurn;
++import org.junit.jupiter.api.Test;
++
++class ChatFleetTest {
++    private static CatalogVehicle car(int id,String name,String brand,String status) {
++        return new CatalogVehicle("v"+id,"b1","",name,brand,"Sedan",5,
++            BigDecimal.valueOf(800000),BigDecimal.ZERO,0,0,"",status);
++    }
++    private static ChatTurn user(String s) { return new ChatTurn("user",s); }
++    private static void check(boolean ok,String label) {
++        if(!ok) throw new AssertionError(label);
++    }
++    @Test void chatScenarios() {
++        var bot=new ChatFleet(
++            ()->List.of(new Branch(1,"TN DRIVE Binh Tan","","",true),new Branch(2,"TN DRIVE Go Vap","","",true)),
++            ()->List.of(car(1,"Vios","Toyota","ready"),car(2,"City","Honda","ready"),car(3,"X99","Newbrand","rented")),
++            (branch,period,driver)-> {
++                check(branch==1 && period.start().getHour()==8 && !driver,"Thông số tra lịch");
++                return List.of(new Vehicle(3,1,"","X99",5,BigDecimal.TEN,""));
++            });
++        for(String s:List.of("Giá bên Mioto?", "Công ty ABC cho thuê xe?", "Có xe máy?", "Thuê xe đạp", "Xe tải"))
++            check(ChatFleet.outside(new RentalQuestion(s))!=null,s);
++        var first=user("Bên mình có cho thuê Lamborghini không?");
++        check(bot.answer(first.text(),List.of()).contains("Lamborghini"),"Hãng lạ");
++        check(bot.answer("Bình Tân",List.of(first)).contains("Lamborghini"),"Giữ hãng");
++        check(bot.answer("chi nhánh bình tân",List.of(first,user("Bình Tân"))).contains("Lamborghini"),"Lượt ba");
++        check(bot.answer("Địa chỉ Bình Tân",List.of(first))==null,"Chuyển chủ đề");
++        check(bot.answer("Có Newbrand không?",List.of()).contains("sẵn sàng"),"Có trong danh mục nhưng bận");
++        String toyota=bot.answer("Có Toyota không?",List.of(first));
++        check(toyota.contains("Vios") && !toyota.contains("City"),"Đổi hãng");
++        var previous=List.of(user("Có Toyota không?"),new ChatTurn("bot",toyota));
++        String next=bot.answer("Còn xe nào khác?",previous);
++        check(next.contains("City") && !next.contains("Vios"),"Loại mẫu đã gợi ý");
++        String period="26/12/2030 08:00 đến 27/12/2030 17:00";
++        String result=bot.answer("Xe 5 chỗ Bình Tân từ "+period,List.of());
++        check(result.contains("X99") && !result.contains("City"),"Tra lịch theo mã xe");
++        check(bot.answer("Xe từ "+period,List.of()).contains("chi nhánh"),"Thiếu chi nhánh");
++        check(bot.answer("Bình Tân 31/02/2030 08:00 đến 02/03/2030 17:00",List.of()).contains("không hợp lệ"),"Ngày sai");
++        check(bot.answer("Bình Tân 27/12/2030 17:00 đến 26/12/2030 08:00",List.of()).contains("không hợp lệ"),"Đảo giờ");
++        check(bot.answer("Ferrari có cho thuê không?",List.of()).contains("Ferrari"),"Tên hãng đầu câu");
++        check(bot.answer("Có cho thuê Zorvax không?",List.of()).contains("Zorvax"),"Hãng lạ chưa khai báo");
++        check(bot.answer("Còn xe khác?",List.of(user("Xe 7 chỗ"),new ChatTurn("bot","Gợi ý Vios"))).contains("Chưa có mẫu khác"),"Giữ số chỗ");
++        check(bot.answer("Bình Tân",List.of(user("Xe từ "+period))).contains("X99"),"Bổ sung chi nhánh sau ngày giờ");
++        check(bot.answer("Tiền cọc bao nhiêu?",List.of())==null,"Giữ luồng FAQ");
++    }
++}
+diff --git a/frontend/src/components/customer/Chat.tsx b/frontend/src/components/customer/Chat.tsx
+index 47695f5c4d486c513cd2c04e62c1aff7967ee81e..7747b2ebbc07d6cd949f2f804c7f33dc7afd2c4a 100644
+--- a/frontend/src/components/customer/Chat.tsx
++++ b/frontend/src/components/customer/Chat.tsx
+@@ -36,6 +36,8 @@ export function Chat() {
+ 
+   const [quota, setQuota] = useState<{ left: number; limit: number } | null>(null);
+   const [text, setText] = useState("");
++  const [timing, setTiming] = useState({ count: 0, sum: 0, last: 0, errors: 0 });
++  const [configMs, setConfigMs] = useState<number | null>(null);
+   const [sending, setSending] = useState(false);
+   const [guestTopics, setGuestTopics] = useState<string[]>([
+     "Bảng giá xe 5 chỗ và 7 chỗ hiện có?",
+@@ -46,6 +48,7 @@ export function Chat() {
+   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isLoggedIn)]);
+ 
+   useEffect(() => {
++    setTiming({ count: 0, sum: 0, last: 0, errors: 0 });
+     setQuota(null);
+     setMessages([welcomeMessage(isLoggedIn)]);
+     setText("");
+@@ -57,14 +60,19 @@ export function Chat() {
+     };
+   }, [session?.personId, isLoggedIn]);
+   useEffect(() => {
++    let live = true;
++    const start = performance.now();
+     tnDriveApi
+       .publicChatConfig()
+       .then((cfg) => {
++        if (!live) return;
++        setConfigMs(performance.now() - start);
+         if (Array.isArray(cfg.guestTopics) && cfg.guestTopics.length > 0) {
+           setGuestTopics(cfg.guestTopics.map((t) => t.question));
+         }
+       })
+-      .catch(() => {});
++      .catch(() => { if (live) setConfigMs(-1); });
++    return () => { live = false; };
+   }, []);
+ 
+   useEffect(() => {
+@@ -96,6 +104,7 @@ export function Chat() {
+     last.current = { question: key, at: now };
+     const controller = new AbortController();
+     active.current = controller;
++    const started = performance.now();
+     const timer = window.setTimeout(() => controller.abort(), 13000);
+     setMessages((prev) => [...prev, { who: "me", message: query }]);
+     setText("");
+@@ -115,11 +124,13 @@ export function Chat() {
+           method: "POST",
+           ...(member ? { authHeader: member } : {}),
+           signal: controller.signal,
+-          body: JSON.stringify({ message: query, history: member ? history : history.filter(t => t.role === "user").slice(-1) }),
++          body: JSON.stringify({ message: query, history }),
+         },
+       );
+       if (active.current !== controller) return;
+       if (typeof res?.reply !== "string" || !res.reply.trim()) throw new Error();
++      const elapsed = performance.now() - started;
++      setTiming(t => ({ ...t, count: t.count + 1, sum: t.sum + elapsed, last: elapsed }));
+       if (typeof res.remaining === "number" && typeof res.dailyLimit === "number") {
+         setQuota({ left: res.remaining, limit: res.dailyLimit });
+       }
+@@ -129,6 +140,7 @@ export function Chat() {
+       ]);
+     } catch {
+       if (active.current !== controller) return;
++      setTiming(t => ({ ...t, errors: t.errors + 1 }));
+       last.current = { question: "", at: 0 };
+       setText(query);
+       hint(
+@@ -201,6 +213,7 @@ export function Chat() {
+               disabled={sending}
+               style={{ marginLeft: "auto" }}
+               onClick={() => {
++                setTiming({ count: 0, sum: 0, last: 0, errors: 0 });
+                 setMessages([welcomeMessage(isLoggedIn)]);
+                 setText("");
+                 last.current = { question: "", at: 0 };
+@@ -225,12 +238,22 @@ export function Chat() {
+             {sending && (
+               <div className="chat-bubble bot">
+                 {isLoggedIn
+-                  ? "Gemini đang phân tích dữ liệu và soạn câu trả lời..."
++                  ? "TN DRIVE đang xử lý câu hỏi..."
+                   : "Đang tra cứu thông tin cơ bản..."}
+               </div>
+             )}
+             <div ref={bottomRef} />
+           </div>
++          <details style={{fontSize: 13, padding: "8px 16px", lineHeight: 1.6}}>
++            <summary style={{cursor: "pointer"}}>Tra lịch xe và thời gian phản hồi</summary>
++            <p>Ví dụ: Xe 5 chỗ Bình Tân từ 26/12/2030 08:00 đến 27/12/2030 17:00.
++              Thay ngày giờ theo nhu cầu (giờ Việt Nam). Mặc định tự lái.</p>
++            <p>Tải cấu hình: {configMs === null ? "đang tải" : configMs < 0 ? "lỗi" : Math.round(configMs) + " ms"}
++              {" · "}Lỗi kết nối hoặc quá hạn: {timing.errors}</p>
++            <p>{timing.count ? "Gần nhất: " + Math.round(timing.last) + " ms · Trung bình: " +
++              Math.round(timing.sum / timing.count) + " ms (" + timing.count + " phản hồi)" : "Chưa có phản hồi."}</p>
++            <small>Tính từ khi gửi đến khi nhận nội dung trong phiên này, gồm cả trả lời tự động. Làm mới cuộc trò chuyện để đo lại.</small>
++          </details>
+           {quota && (
+             <p role="status" style={{ fontSize: 13, padding: "10px 16px 0" }}>
+               Hôm nay còn <b>{quota.left}/{quota.limit}</b> lượt {isLoggedIn ? "tư vấn chuyên sâu" : "hỏi cơ bản"}.
