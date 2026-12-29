@@ -1,4 +1,7 @@
 "use client";
+import { ReturnAlert, useReturnClock, isOverdue } from "../shared/ReturnAlert";
+
+import { kycLabel, kycReady } from "@/lib/handoverKyc";
 
 import { useState } from "react";
 import { useScope } from "../shared/helpers";
@@ -19,6 +22,7 @@ const vnDay = (date: Date) =>
   });
 
 export function StaffSchedule() {
+  const now = useReturnClock();
   const {
     db,
     branchId,
@@ -54,7 +58,6 @@ export function StaffSchedule() {
       (b) =>
         ready &&
         b.dispatchViewer === currentStaff &&
-        b.assignedStaffId === currentStaff &&
         [
           "deposited",
           "kyc-approved",
@@ -70,12 +73,23 @@ export function StaffSchedule() {
       },
       {
         b,
-        at: b.end,
+        at: b.status === "completed" && b.checkout?.at ? b.checkout.at : b.end,
         pickup: false,
       },
     ])
     .filter(
-      (t) => vnDay(new Date(t.at)) === day
+      ({ b, at, pickup }) => {
+        if (pickup) return (b.checkin?.staffId || b.assignedStaffId) === currentStaff && vnDay(new Date(at)) === day;
+        if (b.status === "completed") {
+          return b.checkoutStaffId === currentStaff && vnDay(new Date(b.checkout?.at || at)) === day;
+        }
+        // Đơn quá hạn có thể chuyển sang ca khác hoặc sang ngày hôm sau.
+        if (b.canCheckOut && isOverdue(b, now) && day === vnDay(new Date(now))) return true;
+        if (vnDay(new Date(at)) !== day) return false;
+        if (b.returnStaffId && b.returnStaffId !== currentStaff && !b.canCheckOut) return false;
+        const due = Date.parse(at);
+        return shifts.some((s) => s.attendance !== "vang" && Date.parse(s.start) <= due && due < Date.parse(s.end));
+      }
     )
     .sort(
       (a, b) =>
@@ -100,7 +114,7 @@ export function StaffSchedule() {
 
         <p>
           Lịch giao và thu hồi xe được sắp xếp
-          theo giờ hẹn.
+          theo giờ hẹn. Thu hồi là nhiệm vụ chung của ca trực. Nếu khách trả sớm hoặc trễ, xem mục Thu hồi xe.
         </p>
       </div>
 
@@ -158,7 +172,7 @@ export function StaffSchedule() {
 
               // Kiểm tra quyền thực hiện
               const allowed = pickup
-                ? b.status === "kyc-approved" &&
+                ? kycReady(b) &&
                   b.canCheckIn === true
                 : b.status === "rented" &&
                   b.canCheckOut === true;
@@ -175,11 +189,12 @@ export function StaffSchedule() {
               ) {
                 status = "Chờ bàn giao";
               } else if (
-                b.status === "deposited"
+                pickup && !kycReady(b)
               ) {
-                status = "Chờ duyệt KYC";
+                status = "KYC · " + kycLabel(b);
               } else if (allowed) {
-                status = pickup
+                status = !pickup && b.returnStaffId && b.returnStaffId !== currentStaff
+                  ? "Có thể nhận thay" : pickup
                   ? "Có thể giao"
                   : "Có thể thu hồi";
               }
@@ -204,7 +219,10 @@ export function StaffSchedule() {
 
                 b.name,
 
-                dt(at),
+                <div key={b.id + at + "-time"}>
+                  {dt(at)}
+                  {!pickup && <ReturnAlert booking={b} now={now} staff={currentStaff} />}
+                </div>,
 
                 <Pill
                   key={b.id + at}

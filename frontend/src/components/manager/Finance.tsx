@@ -1,7 +1,12 @@
 "use client";
+import { useState } from "react";
+import type { Booking } from "@/lib/types";
 import { useScope } from "../shared/helpers";
 import { Panel, DataTable, BookingBadge, MetricGrid } from "../shared/UI";
-import { money, earned, netRental } from "@/lib/rules";
+import { bookingStatus, money, earned, netRental } from "@/lib/rules";
+
+type BookingFilter = "all" | Booking["status"];
+const bookingFilters: BookingFilter[] = ["all", ...(Object.keys(bookingStatus) as Booking["status"][])];
 
 export function Finance() {
   const { bookings } = useScope("manager");
@@ -12,6 +17,8 @@ export function Finance() {
     extra: b.paidExtra ?? 0,
     refund: b.paidRefund ?? 0,
   }));
+  const [statusFilter, setStatusFilter] = useState<BookingFilter>("all");
+  const visibleIncome = statusFilter === "all" ? income : income.filter(({ b }) => b.status === statusFilter);
   const agg = (key: "dep" | "bal" | "extra" | "refund") => income.reduce((n, x) => n + x[key], 0);
 
   return (
@@ -31,10 +38,34 @@ export function Finance() {
         ]}
       />
       <Panel
-        title={`Đối soát từng đơn thuê (${income.length})`}
+        title={`Đối soát từng đơn thuê (${visibleIncome.length}/${income.length})`}
         subtitle="Phân biệt khoản thu theo từng giai đoạn để không cộng ảo doanh thu."
       >
+        <div
+          role="group"
+          aria-label="Lọc nhanh theo trạng thái đơn thuê"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}
+        >
+          {bookingFilters.map((status) => {
+            const selected = statusFilter === status;
+            const label = status === "all" ? "Tất cả" : bookingStatus[status];
+            const count = status === "all" ? bookings.length : bookings.filter((b) => b.status === status).length;
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? "btn" : "btn btn-secondary"}
+                style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+                onClick={() => setStatusFilter(status)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
         <DataTable
+          key={statusFilter}
           unit="đơn"
           headers={[
             "Đơn",
@@ -46,7 +77,7 @@ export function Finance() {
             "Doanh thu thuê",
             "Trạng thái",
           ]}
-          rows={income.map((x) => [
+          rows={visibleIncome.map((x) => [
             <b key={x.b.id}>#{x.b.id}</b>,
             x.b.name,
             money(x.dep),

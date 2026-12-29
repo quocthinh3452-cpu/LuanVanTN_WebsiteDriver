@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { stamp } from "@/lib/shiftAttendance";
+import { useRef, useState, useEffect } from "react";
 import { ArrowLeft, CreditCard, ExternalLink, ShieldCheck } from "lucide-react";
 import { useStore } from "../shared/Store";
 import { Heading, Panel, Button, Notice, BookingBadge, Empty } from "../shared/UI";
@@ -13,20 +14,24 @@ const NO_SHOW_GRACE_HOURS = 2;
 
 export function Payment() {
   const { db, session, authHeader, toast } = useStore();
+  const lock = useRef(false);
   const [bookingId, setBookingId] = useState(""),
     [time, setTime] = useState(Date.now()),
     [paying, setPaying] = useState(false);
 
   useEffect(() => {
     setBookingId(queryParam("don"));
+    const resume = (e: PageTransitionEvent) => { if (e.persisted) { lock.current = false; setPaying(false); setTime(Date.now()); } };
+    window.addEventListener("pageshow", resume);
     const timer = setInterval(() => setTime(Date.now()), 1000);
-    return () => clearInterval(timer);
+    return () => { clearInterval(timer); window.removeEventListener("pageshow", resume); };
   }, []);
 
   const booking = bookingId
     ? db.bookings.find((b) => b.id === bookingId && b.personId === session?.personId)
     : db.bookings.find((b) => b.personId === session?.personId && b.status === "holding");
-  const seconds = booking ? Math.max(0, Math.floor((new Date(booking.expiresAt).getTime() - time) / 1000)) : 0;
+  const deadline = booking?.expiresAt ? stamp(booking.expiresAt) : 0;
+  const seconds = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - time) / 1000)) : 0;
 
   const [contract, setContract] = useState(""),
     [agreed, setAgreed] = useState(false),
@@ -75,12 +80,12 @@ export function Payment() {
     (kyc.status !== "approved" && kyc.status !== "pending");
 
   async function pay() {
-    if (!booking) return;
+    if (!booking || lock.current) return;
     if (booking.status !== "holding") {
       toast("Đơn này không còn ở trạng thái chờ thanh toán cọc.", "bad");
       return;
     }
-    if (seconds <= 0) {
+    if (seconds <= 0 || Date.now() >= deadline) {
       toast("Đơn đã hết thời gian giữ chỗ.", "bad");
       return;
     }
@@ -93,6 +98,7 @@ export function Payment() {
       return;
     }
 
+    lock.current = true;
     setPaying(true);
     let redirecting = false;
     try {
@@ -117,7 +123,7 @@ export function Payment() {
       setRetry((n) => n + 1);
       toast(err?.message || "Không thể khởi tạo thanh toán VNPay.", "bad");
     } finally {
-      if (!redirecting) setPaying(false);
+      if (!redirecting) { lock.current = false; setPaying(false); }
     }
   }
 
@@ -145,6 +151,12 @@ export function Payment() {
         }
       />
 
+      {booking?.status === "holding" && (
+        <Notice type={seconds <= 120 ? "warning" : "info"}>
+          {seconds > 0 ? <>Xe đang được giữ cho bạn trong <b role="timer">{String(Math.floor(seconds / 60)).padStart(2,"0")}:{String(seconds % 60).padStart(2,"0")}</b>. Hoàn tất đặt cọc trước khi hết giờ.</>
+            : <>Đã hết thời gian giữ chỗ. Nếu đã bị trừ tiền, hãy kiểm tra đơn và không thanh toán lại. <Link href="/customer/don-thue">Xem đơn thuê</Link></>}
+        </Notice>
+      )}
       {booking && booking.status === "holding" && (
         <Panel title="Hợp đồng thuê xe">
           {failure ? (

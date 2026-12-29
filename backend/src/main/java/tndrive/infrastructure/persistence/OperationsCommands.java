@@ -117,8 +117,8 @@ final class OperationsCommands extends SqlSupport {
     SELECT COUNT(*)
     FROM don_thue
     WHERE trang_thai IN ('da_coc','da_xac_nhan','dang_thue')
-    AND ma_nhan_vien_giao_nhan = ?
-    """, i) == 0,
+    AND (ma_nhan_vien_giao_nhan = ? OR ma_nhan_vien_thu = ?)
+    """, i, i) == 0,
     "Nhân sự còn nhiệm vụ đang hoạt động");
         if(moved){
             check(count("SELECT COUNT(*) FROM lich_lam_viec WHERE ma_tai_khoan=? AND ket_thuc>NOW()",i)==0,"Cần xử lý ca trực tương lai trước khi điều chuyển");
@@ -250,21 +250,30 @@ final class OperationsCommands extends SqlSupport {
         long branch = n(booking, "ma_chi_nhanh");
         String state = s(booking, "trang_thai");
         boolean driven = "co_tai_xe".equals(s(booking, "hinh_thuc"));
-        check("da_xac_nhan".equals(state) || (driven && "da_coc".equals(state)),
-                "Đơn chưa đủ điều kiện hoặc đã bàn giao");
+        check(Set.of("da_xac_nhan", "da_coc", "dang_thue").contains(state),
+                "Đơn chưa đủ điều kiện phân công");
 
         var pickup = date(booking, "ngay_nhan");
         var dropoff = date(booking, "ngay_tra");
         check(!dropoff.isBefore(pickup.plusMinutes(HANDOVER_MINUTES)),
                 "Giờ giao và thu xe phải cách nhau ít nhất " + HANDOVER_MINUTES + " phút");
 
-        // Đơn tự lái và đơn có tài xế đều do cùng một nhân viên giao và thu xe.
+        check(s(p, "returnStaffId").matches("u[1-9][0-9]*"), "Hãy chọn nhân viên thu hồi xe");
+        long receiver = id(p, "returnStaffId");
+        staff(receiver, branch);
+        checkAppointment(branch, receiver, bookingId, dropoff, "thu xe");
+        if ("dang_thue".equals(state)) {
+            check(s(p, "staffId").isEmpty() && s(p, "driverId").isEmpty(),
+                    "Xe đã giao. Tải lại trang để chỉ đổi người thu xe.");
+            update("UPDATE don_thue SET ma_nhan_vien_thu=? WHERE ma_don=? AND ma_chi_nhanh=? AND trang_thai='dang_thue'",
+                    receiver, bookingId, branch);
+            return;
+        }
         check(s(p, "staffId").matches("u[1-9][0-9]*"),
-                "Hãy chọn một nhân viên phụ trách cả giao và thu xe");
+                "Hãy chọn một nhân viên phụ trách giao xe");
         long employee = id(p, "staffId");
         staff(employee, branch);
         checkAppointment(branch, employee, bookingId, pickup, "giao xe");
-        checkAppointment(branch, employee, bookingId, dropoff, "thu xe");
 
         Long driver = null;
         if (driven) {
@@ -278,9 +287,9 @@ final class OperationsCommands extends SqlSupport {
 
         update("""
                 UPDATE don_thue
-                SET ma_nhan_vien_giao_nhan = ?, ma_tai_xe = ?
+                SET ma_nhan_vien_giao_nhan = ?, ma_tai_xe = ?, ma_nhan_vien_thu = ?
                 WHERE ma_don = ? AND ma_chi_nhanh = ?
-                """, employee, driver, bookingId, branch);
+                """, employee, driver, receiver, bookingId, branch);
     }
 
     // Mỗi mốc được kiểm tra riêng. Ca giao và ca thu có thể khác ngày, khác ca.
@@ -290,30 +299,28 @@ final class OperationsCommands extends SqlSupport {
         check(!rows("""
                 SELECT ma_lich FROM lich_lam_viec
                 WHERE ma_tai_khoan = ? AND ma_chi_nhanh = ?
-                  AND bat_dau <= ? AND ket_thuc > ?
+                  AND bat_dau <= ? AND ket_thuc > ? AND trang_thai_cong <> 'vang'
                 FOR UPDATE
                 """, employee, branch, at, at).isEmpty(),
                 "Nhân viên chưa có ca " + task + " lúc " + when);
 
-        // So cả giao-giao, giao-thu, thu-giao và thu-thu giữa hai loại đơn.
-        // Đơn đã bàn giao chỉ còn việc thu xe. Bỏ qua chính đơn đang đổi người.
+        // Kiểm tra cả hai loại nhiệm vụ trong cùng khoảng thời gian.
         LocalDateTime lower = at.minusMinutes(HANDOVER_MINUTES);
         LocalDateTime upper = at.plusMinutes(HANDOVER_MINUTES);
         var conflicts = rows("""
                 SELECT ma_don FROM don_thue
-                WHERE ma_nhan_vien_giao_nhan = ? AND ma_chi_nhanh = ? AND ma_don <> ?
-                  AND trang_thai IN ('da_coc', 'da_xac_nhan', 'dang_thue')
-                  AND (
-                      (trang_thai <> 'dang_thue' AND ngay_nhan > ? AND ngay_nhan < ?)
-                      OR (ngay_tra > ? AND ngay_tra < ?)
-                  )
+                WHERE ma_chi_nhanh = ? AND ma_don <> ?
+                  AND trang_thai IN ('da_coc','da_xac_nhan','dang_thue')
+                  AND ((ma_nhan_vien_giao_nhan = ? AND trang_thai <> 'dang_thue'
+                        AND ngay_nhan > ? AND ngay_nhan < ?)
+                    OR (ma_nhan_vien_thu = ? AND ngay_tra > ? AND ngay_tra < ?))
                 ORDER BY ma_don
                 LIMIT 1 FOR UPDATE
-                """, employee, branch, bookingId, lower, upper, lower, upper);
+                """, branch, bookingId, employee, lower, upper, employee, lower, upper);
         if (!conflicts.isEmpty()) {
             throw new IllegalArgumentException(
                     "Lịch " + task + " lúc " + when + " trùng nhiệm vụ của đơn #"
-                    + n(conflicts.get(0), "ma_don") + ". Hai lần giao hoặc thu xe phải cách nhau ít nhất "
+                    + n(conflicts.get(0), "ma_don") + ". Hai nhiệm vụ phải cách nhau ít nhất "
                     + HANDOVER_MINUTES + " phút.");
         }
     }

@@ -54,7 +54,8 @@ public class VnPayService {
         }
 
         LocalDateTime now = LocalDateTime.now(VN_ZONE);
-        LocalDateTime finalExpire = expireAt != null && expireAt.isAfter(now) ? expireAt : now.plusMinutes(15);
+        if (expireAt == null || !expireAt.isAfter(now)) throw new IllegalArgumentException("Đã hết hạn thanh toán.");
+        LocalDateTime finalExpire = expireAt;
 
         Map<String, String> params = new TreeMap<>();
         params.put("vnp_Version", "2.1.0");

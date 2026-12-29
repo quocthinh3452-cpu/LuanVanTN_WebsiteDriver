@@ -85,6 +85,7 @@ export function useDispatchFeed(
         const mine = shifts?.map((s) => ({
           id: "SHIFT-" + s.id,
           personId: staff,
+          attendance: s.attendance,
           branchId: "b" + s.branchId,
           start: new Date(s.startAt).toISOString(),
           end: new Date(s.endAt).toISOString(),

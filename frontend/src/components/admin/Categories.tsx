@@ -6,11 +6,33 @@ import { useScope, str, num } from "../shared/helpers";
 import { Panel, Field, Select, Notice, Pill, DataTable, FormActions, FormPopup, ActionIcon } from "../shared/UI";
 import { makeId } from "@/lib/rules";
 
+const groups: ("Tất cả" | Category["group"])[] = ["Tất cả", "Hãng xe", "Loại xe", "Dịch vụ"];
+
+function searchText(text: string) {
+  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/\s+/g, " ").trim();
+}
+
+const controlStyle = {
+  height: 36, border: "1px solid var(--line)", borderRadius: 8, padding: "0 10px",
+  color: "var(--ink)", background: "white",
+};
+
 export function Categories() {
   const { db, mutate, toast } = useScope("admin");
   const [service, setService] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null),
     [formOpen, setFormOpen] = useState(false);
+
+  const [groupFilter, setGroupFilter] = useState<(typeof groups)[number]>("Tất cả");
+  const [status, setStatus] = useState("all");
+  const [query, setQuery] = useState("");
+  const keyword = searchText(query);
+  const matches = db.categories.filter((c) =>
+    (status === "all" || c.active === (status === "active")) &&
+    (!keyword || searchText(c.name).includes(keyword))
+  );
+  const visible = groupFilter === "Tất cả" ? matches : matches.filter((c) => c.group === groupFilter);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -82,7 +104,7 @@ export function Categories() {
 
   return (
     <Panel
-      title={`Danh mục dùng chung (${db.categories.length})`}
+      title={`Danh mục dùng chung (${visible.length}/${db.categories.length})`}
       subtitle="Dùng icon bút chì để sửa, thùng rác để xóa danh mục chưa có dữ liệu phụ thuộc."
       action={
         <FormPopup
@@ -141,10 +163,51 @@ export function Categories() {
         </FormPopup>
       }
     >
+      <div
+        role="group"
+        aria-label="Lọc danh mục dùng chung"
+        style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 16 }}
+      >
+        {groups.map((group) => {
+          const selected = groupFilter === group;
+          const count = group === "Tất cả" ? matches.length : matches.filter((c) => c.group === group).length;
+          return (
+            <button
+              key={group}
+              type="button"
+              aria-pressed={selected}
+              className={selected ? "btn" : "btn btn-secondary"}
+              style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+              onClick={() => setGroupFilter(group)}
+            >
+              {group} ({count})
+            </button>
+          );
+        })}
+        <select
+          aria-label="Trạng thái danh mục"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          style={controlStyle}
+        >
+          <option value="all">Tất cả trạng thái</option>
+          <option value="active">Đang dùng</option>
+          <option value="inactive">Ngừng</option>
+        </select>
+        <input
+          type="search"
+          aria-label="Tìm theo tên danh mục"
+          placeholder="Tìm theo tên danh mục"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          style={{ ...controlStyle, flex: "1 1 220px", minWidth: 0 }}
+        />
+      </div>
       <DataTable
+        key={JSON.stringify([groupFilter, status, keyword])}
         unit="danh mục"
         headers={["Nhóm", "Tên", "Trạng thái", "Thao tác"]}
-        rows={db.categories.map((c) => [
+        rows={visible.map((c) => [
           c.group,
           c.group === "Dịch vụ" && c.price ? (
             <div key={c.id}>

@@ -76,6 +76,7 @@ public class CustomerController {
     public record ReviewResponse(long bookingId, int rating) {}
 
     public record CustomerBookingDetail(
+            boolean paymentReview,
             long id,
             long vehicleId,
             long branchId,
@@ -121,7 +122,8 @@ public class CustomerController {
                    x.dong_xe, x.bien_so,
                    k.trang_thai AS kyc_trang_thai, k.ly_do_tu_choi,
                    dg.so_sao, dg.noi_dung, dg.phan_hoi_quan_ly, ct.body,h.so_hoa_don,h.tong_thanh_toan,
-                   g.dep,g.bal,g.extra,g.refund
+                   g.dep,g.bal,g.extra,g.refund,
+                   EXISTS(SELECT 1 FROM giao_dich rv WHERE rv.ma_don=d.ma_don AND rv.trang_thai='cho_doi_soat') payment_review
             FROM don_thue d
             JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang
             JOIN xe x ON x.ma_xe = d.ma_xe
@@ -137,6 +139,7 @@ public class CustomerController {
             WHERE tk.so_dien_thoai = ?
             ORDER BY d.ma_don DESC
             """, (rs, rowNum) -> new CustomerBookingDetail(
+                rs.getBoolean("payment_review"),
                 rs.getLong("ma_don"),
                 rs.getLong("ma_xe"),
                 rs.getLong("ma_chi_nhanh"),
@@ -380,6 +383,7 @@ public class CustomerController {
     @Transactional
     public BookingStatusResponse payDeposit(Authentication auth, @PathVariable long bookingId,
                                             @Valid @RequestBody DepositRequest r) {
+        if ("vnpay".equals(r.method())) throw new IllegalArgumentException("Thanh toán VNPay cần xác nhận từ cổng thanh toán.");
         var rows = jdbc.queryForList("""
             SELECT d.ma_don, d.tien_coc, d.trang_thai, d.gio_giu_cho_den, d.ma_voucher
             FROM don_thue d JOIN tai_khoan tk ON tk.ma_tai_khoan = d.ma_khach_hang
@@ -397,6 +401,13 @@ public class CustomerController {
         if (exp == null || !exp.isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
             jdbc.update("UPDATE don_thue SET trang_thai = 'da_huy' WHERE ma_don = ?", bookingId);
             throw new IllegalArgumentException("Da het thoi gian giu cho");
+        }
+        if (jdbc.queryForObject("""
+                SELECT COUNT(*) FROM giao_dich WHERE ma_don=? AND loai_giao_dich='tien_coc'
+                AND (trang_thai IN ('thanh_cong','cho_doi_soat') OR (phuong_thuc='vnpay'
+                AND trang_thai='cho_xu_ly' AND COALESCE(vnp_het_han,DATE_ADD(ngay_giao_dich,INTERVAL 15 MINUTE))>NOW()))
+                """, Integer.class, bookingId) > 0) {
+            throw new IllegalArgumentException("Đơn đã có giao dịch. Kiểm tra trước khi thanh toán lại.");
         }
         if (!r.agreed() || !RentalDocuments.preview(jdbc, bookingId, auth.getName()).equals(r.contract()))
             throw new IllegalArgumentException("Vui lòng xem và đồng ý bản hợp đồng hiện tại");

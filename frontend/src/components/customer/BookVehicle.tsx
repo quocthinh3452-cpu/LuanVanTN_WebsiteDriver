@@ -1,4 +1,5 @@
 "use client";
+import { stamp } from "@/lib/shiftAttendance";
 import { inform } from "../shared/dialog";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -52,6 +53,8 @@ function BookingForm({ quick }: { quick: boolean }) {
     [checkError, setCheckError] = useState(""),
     [formError, setFormError] = useState("");
 
+  const [retryAvailability, setRetryAvailability] = useState(0);
+  const holdLock = useRef(false);
   function showFormError(msg: string) {
     setFormError(msg);
     formPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -122,7 +125,7 @@ function BookingForm({ quick }: { quick: boolean }) {
     return () => {
       live = false;
     };
-  }, [start, end, range, db.branches, db.settings, service]);
+  }, [start, end, range, db.branches, db.settings, service, retryAvailability]);
 
   const p = db.people.find((x) => x.id === session?.personId && x.role === "customer");
   const kyc = p ? db.kycs.find((k) => k.personId === p.id) : undefined;
@@ -144,10 +147,22 @@ function BookingForm({ quick }: { quick: boolean }) {
       sessionStorage.removeItem("tn-promo");
     }
   }, [range, quick, db.vouchers, car.branchId, totals.raw]);
+  // Keep the original form mounted so dates, extras and customer input survive a conflict.
+  const alternatives = (publicVehicles || []).filter(v =>
+    v.id !== car.id && realIds.includes(v.id) && v.seats >= car.seats
+  ).sort((a,b) =>
+    Number(b.branchId === car.branchId) - Number(a.branchId === car.branchId)
+    || Math.abs(a.seats-car.seats) - Math.abs(b.seats-car.seats)
+    || Number(b.name === car.name) - Number(a.name === car.name)
+    || Number(b.brand === car.brand) - Number(a.brand === car.brand)
+    || Number(b.category === car.category) - Number(a.category === car.category)
+    || Math.abs(a.pricePerDay-car.pricePerDay) - Math.abs(b.pricePerDay-car.pricePerDay)
+  ).slice(0,3);
   const submitDisabled = submitting || checking || !free || (!!voucher && !!v.error);
 
   async function handle(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (holdLock.current || checking) return;
     setFormError("");
     const form = e.currentTarget;
     if (!quick && (!p || !authHeader)) {
@@ -212,6 +227,7 @@ function BookingForm({ quick }: { quick: boolean }) {
       };
     }
 
+    holdLock.current = true;
     setSubmitting(true);
     try {
       let createdId = makeId("TND");
@@ -275,7 +291,7 @@ function BookingForm({ quick }: { quick: boolean }) {
         deposit: apiDeposit,
         balance: apiTotal - apiDeposit,
         createdAt: nowValue(),
-        expiresAt: apiExpiresAt,
+        expiresAt: new Date(stamp(apiExpiresAt)).toISOString(),
         status: "holding",
       };
 
@@ -293,11 +309,17 @@ function BookingForm({ quick }: { quick: boolean }) {
             "\nVui lòng lưu mật khẩu để đăng nhập và đổi mật khẩu sau khi đăng nhập.",
         );
       }
-      toast(`Đã tạo đơn giữ chỗ #${createdId}. Hoàn tất tiền cọc trong ${db.settings.holdMinutes} phút.`);
+      toast(`Đã tạo đơn giữ chỗ #${createdId}. Vui lòng hoàn tất tiền cọc trước khi hết giờ.`);
       router.push("/customer/thanh-toan-coc?don=" + encodeURIComponent(booking.id));
     } catch (err) {
-      showFormError((err as { message?: string } | null)?.message || "Không thể giữ chỗ xe trên hệ thống.");
+      const message = err instanceof Error ? err.message : "Không thể giữ chỗ xe trên hệ thống.";
+      if (/lịch giữ xe|trùng lịch|không khả dụng|đang bảo dưỡng|đang vệ sinh/i.test(message)) {
+        setRealIds([]);
+        setRetryAvailability(n => n+1);
+        showFormError("Xe vừa được giữ hoặc không còn trống. Bạn có thể chọn xe khác bên dưới mà không cần nhập lại ngày giờ.");
+      } else showFormError(message);
     } finally {
+      holdLock.current = false;
       setSubmitting(false);
     }
   }
@@ -401,6 +423,28 @@ function BookingForm({ quick }: { quick: boolean }) {
             <Notice>Đang chờ tải danh sách chi nhánh...</Notice>
           ) : null}
           {checkError && <Notice type="error">{checkError}</Notice>}
+          {range && !checking && !free && (loadedApi || checkError) && (
+            <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
+              {alternatives.length > 0 && <b>Xe trống cùng lịch thuê</b>}
+              {alternatives.map(v => (
+                <button key={v.id} type="button" className="btn btn-secondary"
+                  style={{ whiteSpace: "normal", textAlign: "left", height: "auto" }}
+                  onClick={() => {
+                    setVehicleId(v.id);
+                    setFormError("");
+                    const url = new URL(window.location.href);
+                    Object.entries({ xe:v.id, branch:v.branchId, start, end, service }).forEach(([k,val]) => url.searchParams.set(k,val));
+                    window.history.replaceState(window.history.state,"",url);
+                  }}>
+                  {v.name} · {v.seats} chỗ · {db.branches.find(b=>b.id===v.branchId)?.name} · {money(v.pricePerDay)}/ngày
+                </button>
+              ))}
+              <button type="button" className="btn btn-secondary" onClick={() => {
+                setFormError(""); setRetryAvailability(n=>n+1);
+              }}>Kiểm tra lại</button>
+              <Link href={`/customer/tim-xe?${new URLSearchParams({branch:car.branchId,start,end,service})}`}>Xem thêm xe cùng lịch</Link>
+            </div>
+          )}
           <h3>Hình thức thuê</h3>
           <div className="choice-row">
             <button

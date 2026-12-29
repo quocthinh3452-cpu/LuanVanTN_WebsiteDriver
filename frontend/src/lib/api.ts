@@ -279,6 +279,7 @@ export const tnDriveApi = {
     soKm: number;
     nhienLieu: number;
     collectedBalance: number;
+    conditionNote?: string;
     photoUrl: string;
     driverId?: string;
   },

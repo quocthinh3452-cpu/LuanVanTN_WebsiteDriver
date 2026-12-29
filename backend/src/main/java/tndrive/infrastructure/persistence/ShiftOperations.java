@@ -131,12 +131,12 @@ final class ShiftOperations extends SqlSupport {
         if (!live || newEnd.isBefore(end)) {
             var lower = live ? newEnd : start;
             check(rows("""
-                SELECT ma_don FROM don_thue WHERE ma_chi_nhanh=? AND ma_nhan_vien_giao_nhan=?
+                SELECT ma_don FROM don_thue WHERE ma_chi_nhanh=?
                 AND trang_thai IN ('da_coc','da_xac_nhan','dang_thue')
-                AND ((trang_thai<>'dang_thue' AND ngay_nhan>=? AND ngay_nhan<?)
-                  OR (ngay_tra>=? AND ngay_tra<?)) FOR UPDATE
-                """,branch,person,lower,end,lower,end).isEmpty(),
-                "Ca có nhiệm vụ giao hoặc nhận xe. Hãy điều phối lại trước.");
+                AND ((ma_nhan_vien_giao_nhan=? AND trang_thai<>'dang_thue' AND ngay_nhan>=? AND ngay_nhan<?)
+                  OR (ma_nhan_vien_thu=? AND ngay_tra>=? AND ngay_tra<?)) FOR UPDATE
+                """,branch,person,lower,end,person,lower,end).isEmpty(),
+                "Ca có nhiệm vụ giao hoặc thu xe. Hãy điều phối lại trước.");
         }
         if (delete) {
             update("DELETE FROM lich_lam_viec WHERE ma_lich=? AND ma_chi_nhanh=?",shift,branch);
@@ -158,6 +158,30 @@ final class ShiftOperations extends SqlSupport {
             UPDATE lich_lam_viec SET ma_tai_khoan=?,bat_dau=?,ket_thuc=?,noi_dung=?
             WHERE ma_lich=? AND ma_chi_nhanh=?
             """,newPerson,newStart,newEnd,note,shift,branch);
+    }
+
+    private void checkHandoverTimes(long branch, long person, long shift,
+                                    LocalDateTime start, LocalDateTime end,
+                                    LocalDateTime in, LocalDateTime out) {
+        // Đối chiếu người ký từng biên bản, kể cả khi hai nhân viên khác nhau.
+        var events = rows("""
+                SELECT bb.ma_don, bb.loai_bien_ban, bb.thoi_gian
+                FROM bien_ban_giao_nhan bb
+                JOIN don_thue d ON d.ma_don = bb.ma_don
+                WHERE bb.ma_nhan_vien = ? AND d.ma_chi_nhanh = ?
+                  AND bb.da_xac_nhan = 1 AND bb.loai_bien_ban IN ('giao','nhan')
+                  AND bb.thoi_gian >= ? AND bb.thoi_gian < ?
+                ORDER BY bb.thoi_gian FOR UPDATE
+                """, person, branch, start, end);
+        for (var event : events) {
+            var at = date(event, "thoi_gian");
+            String action = "giao".equals(s(event,"loai_bien_ban")) ? "giao xe" : "nhận xe";
+            String detail = "Ca #" + shift + ": nhân viên đã " + action + " đơn #" + n(event, "ma_don")
+                    + " lúc " + at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy")) + ". ";
+            check(in != null && out != null, detail + "Không thể ghi vắng.");
+            check(!at.isBefore(in) && at.isBefore(out),
+                    detail + "Giờ vào phải trước hoặc bằng và giờ ra phải sau thời điểm này.");
+        }
     }
 
     private void confirm(Operator actor, Map<String,Object> p, boolean many) {
@@ -194,6 +218,7 @@ final class ShiftOperations extends SqlSupport {
                       AND trang_thai_cong='da_xac_nhan' AND gio_vao_thuc_te<? AND gio_ra_thuc_te>? FOR UPDATE
                     """,person,shift,out,in).isEmpty(),"Giờ thực tế trùng ca đã xác nhận của nhân viên");
             }
+            checkHandoverTimes(actor.branch(), n(old,"ma_tai_khoan"), shift, start, end, in, out);
             check(db.update("""
                 UPDATE lich_lam_viec SET trang_thai_cong=?,gio_vao_thuc_te=?,gio_ra_thuc_te=?,
                     phut_nghi=?,ghi_chu_cong=?,ma_nguoi_xac_nhan=?,thoi_gian_xac_nhan=?

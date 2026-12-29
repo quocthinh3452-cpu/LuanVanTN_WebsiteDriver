@@ -131,7 +131,11 @@ final class OperationsQueries extends SqlSupport {
                                                       "active", b(r, "dang_hoat_dong")
                                               )).toList();
         var rawOrders = scoped(a,
-                "SELECT d.*,t.ho_ten,t.so_dien_thoai, v.ma_code FROM don_thue d JOIN tai_khoan t ON t.ma_tai_khoan=d.ma_khach_hang LEFT JOIN voucher v ON v.ma_voucher=d.ma_voucher WHERE 1=1",
+                "SELECT d.*,t.ho_ten,t.so_dien_thoai, v.ma_code, "
+                + "(SELECT SUM(rv.so_tien) FROM giao_dich rv WHERE rv.ma_don=d.ma_don AND rv.trang_thai='cho_doi_soat') review_amount, "
+                + "CASE WHEN k.trang_thai='da_duyet' AND (k.ngay_het_han_gplx IS NULL OR k.ngay_het_han_gplx<DATE(d.ngay_tra)) "
+                + "THEN 'expired' ELSE k.trang_thai END AS booking_kyc "
+                + "FROM don_thue d LEFT JOIN ho_so_kyc k ON k.ma_tai_khoan=d.ma_khach_hang JOIN tai_khoan t ON t.ma_tai_khoan=d.ma_khach_hang LEFT JOIN voucher v ON v.ma_voucher=d.ma_voucher WHERE 1=1",
                 "d.ma_chi_nhanh");
         var bookings = new ArrayList< Map<String, Object> >();
         var tasks = new ArrayList< Map<String, Object> >();
@@ -175,6 +179,9 @@ final class OperationsQueries extends SqlSupport {
                     "paidExtra", totals.get("extra"),
                     "paidRefund", totals.get("refund"),
                     "forfeitedDeposit", status.equals("cancelled") ? Math.max(0, n(totals, "dep") - n(totals, "refund")) : 0,
+                    "reviewAmount", r.get("review_amount"),
+                    "handoverKyc", s(r, "booking_kyc"),
+                    "returnStaffId", key("u", r.get("ma_nhan_vien_thu")),
                     "assignedStaffId", key("u", r.get("ma_nhan_vien_giao_nhan")),
                     "assignedDriverId", key("tx", r.get("ma_tai_xe")),
                     "invoiceIssued", count("SELECT COUNT(*) FROM hoa_don WHERE ma_don=? AND trang_thai='da_duyet'", oid) > 0
@@ -192,7 +199,13 @@ final class OperationsQueries extends SqlSupport {
                         "refund", totals.get("refund"),
                         "otp", ""
                 );
-                o.put("giao".equals(s(bb, "loai_bien_ban")) ? "checkin" : "checkout", record);
+                boolean pickup = "giao".equals(s(bb, "loai_bien_ban"));
+                if (b(bb, "da_xac_nhan")) {
+                    String signer = key("u", bb.get("ma_nhan_vien"));
+                    if (pickup) record.put("staffId", signer);
+                    else o.put("checkoutStaffId", signer);
+                }
+                o.put(pickup ? "checkin" : "checkout", record);
             }
             bookings.add(o);
             if (r.get("ma_nhan_vien_giao_nhan") != null) {

@@ -16,9 +16,11 @@ import {
   FormPopup,
   ActionIcon,
 } from "../shared/UI";
-import { getPhoto, isImage } from "@/lib/rules";
+import { getPhoto, isImage, vehicleStatus } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
 import { tnDriveApi } from "@/lib/api";
+
+const fleetFilters = ["all", "ready", "rented", "cleaning", "maintenance", "inactive"] as const;
 
 export function VehicleCondition() {
   const { db, cars, branchId, mutate, toast } = useScope("staff");
@@ -26,6 +28,9 @@ export function VehicleCondition() {
   const [id, setId] = useState(""),
     [saving, setSaving] = useState(false),
     [open, setOpen] = useState(false);
+
+  const [statusFilter, setStatusFilter] = useState<VehicleStatus | "all">("all");
+  const visibleCars = statusFilter === "all" ? cars : cars.filter((v) => v.status === statusFilter);
 
   useEffect(() => {
     if (!authHeader) return;
@@ -35,6 +40,7 @@ export function VehicleCondition() {
       dang_thue: "rented",
       can_ve_sinh: "cleaning",
       bao_duong: "maintenance",
+      ngung_hoat_dong: "inactive",
     };
 
     tnDriveApi
@@ -81,6 +87,10 @@ export function VehicleCondition() {
 
     if (!Number.isFinite(km) || km < car.km || fuel < 0 || fuel > 100) {
       toast("Km hoặc nhiên liệu không hợp lệ.", "bad");
+      return;
+    }
+    if (car.status === "inactive") {
+      toast("Xe đã ngừng hoạt động, không thể cập nhật tại bãi.", "bad");
       return;
     }
     if (car.status === "rented") {
@@ -198,11 +208,35 @@ export function VehicleCondition() {
         {null}
       </Panel>
 
-      <Panel title={`Danh sách xe tại bãi (${cars.length})`}>
+      <Panel title={`Danh sách xe tại bãi (${visibleCars.length}/${cars.length})`}>
+        <div
+          role="group"
+          aria-label="Lọc nhanh theo trạng thái xe"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}
+        >
+          {fleetFilters.map((status) => {
+            const selected = statusFilter === status;
+            const label = status === "all" ? "Tất cả" : vehicleStatus[status];
+            const count = status === "all" ? cars.length : cars.filter((v) => v.status === status).length;
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? "btn" : "btn btn-secondary"}
+                style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+                onClick={() => setStatusFilter(status)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
         <DataTable
+          key={statusFilter}
           unit="xe"
           headers={["Biển số", "Xe", "Số chỗ", "Km hiện tại", "Nhiên liệu", "Trạng thái", "Thao tác"]}
-          rows={cars.map((v) => [
+          rows={visibleCars.map((v) => [
             <b key={v.id}>{v.plate}</b>,
             v.name,
             `${v.seats} chỗ`,
@@ -214,7 +248,7 @@ export function VehicleCondition() {
               action="edit"
               label="Cập nhật"
               showLabel
-              disabled={v.status === "rented"}
+              disabled={v.status === "rented" || v.status === "inactive"}
               onClick={() => {
                 setId(v.id);
                 setOpen(true);

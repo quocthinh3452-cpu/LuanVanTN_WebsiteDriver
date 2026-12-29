@@ -47,6 +47,15 @@ function generateTempPassword(): string {
   ).join("");
 }
 
+function normalizeAccountSearch(text: string) {
+  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim();
+}
+
+const filterStyle = {
+  height: 36, padding: "0 10px", border: "1px solid var(--line)", borderRadius: 8,
+  background: "white", color: "var(--ink)", maxWidth: "100%",
+};
+
 export function StaffAccounts() {
   const { db, mutate, toast, command } = useScope("admin");
   const { authHeader } = useStore();
@@ -59,15 +68,32 @@ export function StaffAccounts() {
   const [revealed, setRevealed] = useState<{ name: string; password: string } | null>(null);
   const [revealBusy, setRevealBusy] = useState(false);
 
-  const activeStaff = useMemo(
-    () => db.people.filter((p) => p.role !== "customer" && p.active),
-    [db.people],
-  );
+  const [status, setStatus] = useState<"all" | "active" | "locked">("all");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const keyword = normalizeAccountSearch(query);
+  const pageKey = JSON.stringify([status, roleFilter, branchFilter, keyword]);
+  const { activeStaff, lockedStaff } = useMemo(() => {
+    const activeStaff: Person[] = [];
+    const lockedStaff: StaffPerson[] = [];
+    const digits = keyword.replace(/[\s().+-]/g, "");
+    for (const person of db.people) {
+      if (person.role === "customer" || (roleFilter !== "all" && person.role !== roleFilter)) continue;
+      if (branchFilter !== "all" && person.branchId !== branchFilter) continue;
+      const phoneMatch = digits && (person.phone || "").replace(/\D/g, "").includes(digits);
+      if (keyword && !normalizeAccountSearch(person.name || "").includes(keyword) && !phoneMatch) continue;
+      if (person.active) activeStaff.push(person);
+      else lockedStaff.push(person);
+    }
+    return { activeStaff, lockedStaff };
+  }, [db.people, roleFilter, branchFilter, keyword]);
 
-  const lockedStaff = useMemo(
-    () => db.people.filter((p) => p.role !== "customer" && !p.active) as StaffPerson[],
-    [db.people],
-  );
+  const filters = [
+    { key: "all", label: "Tất cả", count: activeStaff.length + lockedStaff.length },
+    { key: "active", label: "Hoạt động", count: activeStaff.length },
+    { key: "locked", label: "Tạm khóa", count: lockedStaff.length },
+  ] as const;
 
   async function reveal(p: Person) {
     if (!authHeader || revealBusy) return;
@@ -191,117 +217,159 @@ export function StaffAccounts() {
 
   return (
     <>
-      <Panel
-        title={`Tài khoản nội bộ đang hoạt động (${activeStaff.length})`}
-        subtitle="Admin có thể xem mật khẩu cấp ban đầu (nếu chưa đổi) hoặc cấp lại mật khẩu tạm mới."
-        action={
-          <FormPopup
-            inline
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            title="Tạo tài khoản nhân viên / quản lý"
-            trigger="Thêm nhân sự"
+      <div
+        role="group"
+        aria-label="Lọc tài khoản nội bộ"
+        style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 16 }}
+      >
+        {filters.map(({ key, label, count }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={status === key}
+            className={status === key ? "btn" : "btn btn-secondary"}
+            style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+            onClick={() => setStatus(key)}
           >
-            <form onSubmit={submit} className="form-grid">
-              <Field name="name" label="Họ và tên" required />
-              <Field
-  name="licenseClass"
-  label="Hạng GPLX cá nhân (nếu có)"
-/>
-              <Field name="phone" label="Số điện thoại" required />
-              <Select
-                name="role"
-                label="Vai trò"
-                options={[
-                  { value: "staff", label: "Nhân viên" },
-                  { value: "manager", label: "Quản lý" },
-                ]}
-              />
-              <Select name="branch" label="Chi nhánh" options={opt(db.branches.filter((b) => b.active))} />
-              <FormActions label="Cấp phát tài khoản" />
-            </form>
-          </FormPopup>
-        }
-      >
-        <DataTable
-          unit="nhân sự"
-          headers={["Nhân sự", "SĐT", "Vai trò", "Chi nhánh", "Trạng thái", "Mật khẩu cấp ban đầu", "Thao tác"]}
-          rows={activeStaff.map((p) => [
-            <b key={p.id}>{p.name}</b>,
-            p.phone,
-            roleLabel(p.role),
-            db.branches.find((b) => b.id === p.branchId)?.name || "—",
-            <Pill key={p.id} tone="green">
-              Hoạt động
-            </Pill>,
-            p.role === "admin" ? "—" : p.hasInitialPassword ? "Có thể xem" : "Không khả dụng",
-            <div key={p.id} className="row-actions">
-              {p.hasInitialPassword && (
-                <ActionIcon
-                  action="view"
-                  label="Xem mật khẩu cấp ban đầu"
-                  disabled={revealBusy}
-                  onClick={() => reveal(p)}
+            {label} ({count})
+          </button>
+        ))}
+        <select aria-label="Vai trò" value={roleFilter} style={filterStyle} onChange={(e) => setRoleFilter(e.target.value)}>
+          <option value="all">Tất cả vai trò</option>
+          <option value="admin">Admin</option>
+          <option value="manager">Quản lý</option>
+          <option value="staff">Nhân viên</option>
+        </select>
+        <select aria-label="Chi nhánh" value={branchFilter} style={filterStyle} onChange={(e) => setBranchFilter(e.target.value)}>
+          <option value="all">Tất cả chi nhánh</option>
+          {db.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <input
+          type="search"
+          aria-label="Tìm theo tên hoặc số điện thoại"
+          placeholder="Tên hoặc số điện thoại"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          style={{ ...filterStyle, flex: "1 1 220px", minWidth: 0 }}
+        />
+      </div>
+      {status !== "locked" && (
+        <Panel
+          title={`Tài khoản nội bộ đang hoạt động (${activeStaff.length})`}
+          subtitle="Admin có thể xem mật khẩu cấp ban đầu (nếu chưa đổi) hoặc cấp lại mật khẩu tạm mới."
+          action={
+            <FormPopup
+              inline
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              title="Tạo tài khoản nhân viên / quản lý"
+              trigger="Thêm nhân sự"
+            >
+              <form onSubmit={submit} className="form-grid">
+                <Field name="name" label="Họ và tên" required />
+                <Field
+    name="licenseClass"
+    label="Hạng GPLX cá nhân (nếu có)"
+  />
+                <Field name="phone" label="Số điện thoại" required />
+                <Select
+                  name="role"
+                  label="Vai trò"
+                  options={[
+                    { value: "staff", label: "Nhân viên" },
+                    { value: "manager", label: "Quản lý" },
+                  ]}
                 />
-              )}
-              {p.role !== "admin" && (
-                <Button secondary onClick={() => setResetTarget(p)}>
-                  Cấp lại MK
-                </Button>
-              )}
-              <ActionIcon
-                action="edit"
-                label="Sửa nhân sự"
-                disabled={p.role === "admin"}
-                onClick={() => setEditing(p)}
-              />
-              <ActionIcon
-                action="lock"
-                label="Khóa tạm tài khoản"
-                disabled={p.role === "admin"}
-                onClick={() => setLockingTarget(p)}
-              />
-            </div>,
-          ])}
-        />
-      </Panel>
+                <Select name="branch" label="Chi nhánh" options={opt(db.branches.filter((b) => b.active))} />
+                <FormActions label="Cấp phát tài khoản" />
+              </form>
+            </FormPopup>
+          }
+        >
+          <DataTable
+            key={pageKey}
+            unit="nhân sự"
+            headers={["Nhân sự", "SĐT", "Vai trò", "Chi nhánh", "Trạng thái", "Mật khẩu cấp ban đầu", "Thao tác"]}
+            rows={activeStaff.map((p) => [
+              <b key={p.id}>{p.name}</b>,
+              p.phone,
+              roleLabel(p.role),
+              db.branches.find((b) => b.id === p.branchId)?.name || "—",
+              <Pill key={p.id} tone="green">
+                Hoạt động
+              </Pill>,
+              p.role === "admin" ? "—" : p.hasInitialPassword ? "Có thể xem" : "Không khả dụng",
+              <div key={p.id} className="row-actions">
+                {p.hasInitialPassword && (
+                  <ActionIcon
+                    action="view"
+                    label="Xem mật khẩu cấp ban đầu"
+                    disabled={revealBusy}
+                    onClick={() => reveal(p)}
+                  />
+                )}
+                {p.role !== "admin" && (
+                  <Button secondary onClick={() => setResetTarget(p)}>
+                    Cấp lại MK
+                  </Button>
+                )}
+                <ActionIcon
+                  action="edit"
+                  label="Sửa nhân sự"
+                  disabled={p.role === "admin"}
+                  onClick={() => setEditing(p)}
+                />
+                <ActionIcon
+                  action="lock"
+                  label="Khóa tạm tài khoản"
+                  disabled={p.role === "admin"}
+                  onClick={() => setLockingTarget(p)}
+                />
+              </div>,
+            ])}
+          />
+        </Panel>
+      )}
 
-      <Panel
-        title={`Tài khoản nhân viên đang tạm khóa (${lockedStaff.length})`}
-        subtitle="Dữ liệu nhân viên bị khóa vẫn được giữ nguyên (không xóa) để tra cứu và gỡ khóa khi cần."
-      >
-        <DataTable
-          unit="nhân sự"
-          headers={[
-            "Nhân sự",
-            "SĐT",
-            "Vai trò",
-            "Chi nhánh",
-            "GPLX",
-            "Lý do khóa",
-            "Người khóa",
-            "Ngày khóa",
-            "Trạng thái",
-            "Thao tác",
-          ]}
-          rows={lockedStaff.map((p) => [
-            <b key={p.id}>{p.name}</b>,
-            p.phone,
-            roleLabel(p.role),
-            db.branches.find((b) => b.id === p.branchId)?.name || "—",
-            p.licenseClass || "—",
-            <span key={p.id}>{p.lockReason || "Chưa lưu lý do"}</span>,
-            p.lockedByName || "—",
-            formatDateTime(p.lockedAt),
-            <Pill key={p.id} tone="red">
-              Tạm khóa
-            </Pill>,
-            <div key={p.id} className="row-actions">
-              <ActionIcon action="unlock" label="Gỡ khóa tài khoản" onClick={() => setUnlockingTarget(p)} />
-            </div>,
-          ])}
-        />
-      </Panel>
+      {status !== "active" && (
+        <Panel
+          title={`Tài khoản nhân viên đang tạm khóa (${lockedStaff.length})`}
+          subtitle="Dữ liệu nhân viên bị khóa vẫn được giữ nguyên (không xóa) để tra cứu và gỡ khóa khi cần."
+        >
+          <DataTable
+            key={pageKey}
+            unit="nhân sự"
+            headers={[
+              "Nhân sự",
+              "SĐT",
+              "Vai trò",
+              "Chi nhánh",
+              "GPLX",
+              "Lý do khóa",
+              "Người khóa",
+              "Ngày khóa",
+              "Trạng thái",
+              "Thao tác",
+            ]}
+            rows={lockedStaff.map((p) => [
+              <b key={p.id}>{p.name}</b>,
+              p.phone,
+              roleLabel(p.role),
+              db.branches.find((b) => b.id === p.branchId)?.name || "—",
+              p.licenseClass || "—",
+              <span key={p.id}>{p.lockReason || "Chưa lưu lý do"}</span>,
+              p.lockedByName || "—",
+              formatDateTime(p.lockedAt),
+              <Pill key={p.id} tone="red">
+                Tạm khóa
+              </Pill>,
+              <div key={p.id} className="row-actions">
+                <ActionIcon action="unlock" label="Gỡ khóa tài khoản" onClick={() => setUnlockingTarget(p)} />
+              </div>,
+            ])}
+          />
+        </Panel>
+      )}
 
       {revealed && (
         <Modal title={"Mật khẩu tạm: " + revealed.name} onClose={() => setRevealed(null)}>

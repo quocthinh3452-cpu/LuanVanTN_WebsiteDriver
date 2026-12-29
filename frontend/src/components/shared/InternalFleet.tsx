@@ -17,13 +17,39 @@ import {
   FormPopup,
   ActionIcon,
 } from "./UI";
-import { makeId, money, requirePositive } from "@/lib/rules";
+import { makeId, money, requirePositive, vehicleStatus } from "@/lib/rules";
+
+const fleetFilters = ["all", "ready", "rented", "cleaning", "maintenance", "inactive"] as const;
+
+function fleetSearchKey(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/[\s.-]+/g, "");
+}
+
+const fleetControl = {
+  height: 36, padding: "0 10px", border: "1px solid var(--line)", borderRadius: 8,
+  background: "white", color: "var(--ink)", maxWidth: "100%",
+};
 
 export function InternalFleet({ role }: { role: Role }) {
   const { db, cars, branchId, mutate, toast } = useScope(role),
     [editing, setEditing] = useState<string | null>(null),
     [transfer, setTransfer] = useState<string | null>(null),
     [fleetFormOpen, setFleetFormOpen] = useState(false);
+
+  const [statusFilter, setStatusFilter] = useState<(typeof fleetFilters)[number]>("all");
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const canFilter = role === "manager" || role === "admin";
+  const activeFilter = canFilter ? statusFilter : "all";
+  const keyword = fleetSearchKey(query);
+  const matches = role === "admin" ? cars.filter((v) => {
+    if (branchFilter !== "all" && v.branchId !== branchFilter) return false;
+    return !keyword || [v.plate, v.name, v.brand, v.category].some((value) =>
+      fleetSearchKey(value || "").includes(keyword)
+    );
+  }) : cars;
+  const visibleCars = activeFilter === "all" ? matches : matches.filter((v) => v.status === activeFilter);
 
   const old = db.vehicles.find((v) => v.id === editing);
   const { authHeader } = useStore();
@@ -137,7 +163,7 @@ export function InternalFleet({ role }: { role: Role }) {
       </div>
 
       <Panel
-        title={`Danh sách phương tiện (${cars.length})`}
+        title={`Danh sách phương tiện (${visibleCars.length})`}
         subtitle={
           role === "admin"
             ? "Quản lý toàn bộ xe và điều chuyển giữa các chi nhánh."
@@ -231,10 +257,57 @@ export function InternalFleet({ role }: { role: Role }) {
           </FormPopup>
         }
       >
+        {canFilter && (
+          <div
+            role="group"
+            aria-label="Lọc nhanh theo trạng thái xe"
+            style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}
+          >
+            {role === "admin" && (
+              <>
+                <select
+                  aria-label="Lọc xe theo chi nhánh"
+                  value={branchFilter}
+                  style={fleetControl}
+                  onChange={(e) => setBranchFilter(e.target.value)}
+                >
+                  <option value="all">Tất cả chi nhánh</option>
+                  {db.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                <input
+                  type="search"
+                  aria-label="Tìm theo biển số, tên xe, hãng hoặc loại xe"
+                  placeholder="Biển số, tên xe, hãng hoặc loại xe"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  style={{ ...fleetControl, flex: "1 1 270px", minWidth: 0 }}
+                />
+              </>
+            )}
+            {fleetFilters.map((status) => {
+              const selected = activeFilter === status;
+              const label = status === "all" ? "Tất cả" : vehicleStatus[status];
+              const count = status === "all" ? matches.length : matches.filter((v) => v.status === status).length;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={selected}
+                  className={selected ? "btn" : "btn btn-secondary"}
+                  style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+                  onClick={() => setStatusFilter(status)}
+                >
+                  {label} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
         <DataTable
+          key={JSON.stringify([role, activeFilter, branchFilter, keyword])}
           unit="xe"
           headers={["Biển số", "Xe / loại", "Chi nhánh", "Đơn giá", "Trạng thái", "Thao tác"]}
-          rows={cars.map((v) => [
+          rows={visibleCars.map((v) => [
             <b key={v.id}>{v.plate}</b>,
             <div key={v.id}>
               {v.name}

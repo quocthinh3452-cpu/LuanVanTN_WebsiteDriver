@@ -69,11 +69,11 @@ export function ManagerShifts() {
   }
   function duties(s: Shift) {
     const covers = (time: string) => stamp(s.start) <= stamp(time) && stamp(time) < stamp(s.end);
-    return bookings.filter(b => b.assignedStaffId === s.personId && (!b.branchId || b.branchId === branchId)
+    return bookings.filter(b => (!b.branchId || b.branchId === branchId)
       && ["deposited", "kyc-approved", "rented"].includes(b.status))
       .flatMap(b => [
-        ...(b.status !== "rented" && covers(b.start) ? [`Giao #${b.id}`] : []),
-        ...(covers(b.end) ? [`Nhận #${b.id}`] : []),
+        ...(b.assignedStaffId === s.personId && b.status !== "rented" && covers(b.start) ? [`Giao #${b.id}`] : []),
+        ...(b.returnStaffId === s.personId && covers(b.end) ? [`Thu xe #${b.id}`] : []),
       ]);
   }
   async function remove(s: Shift) {

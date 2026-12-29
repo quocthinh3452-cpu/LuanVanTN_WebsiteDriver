@@ -228,19 +228,29 @@ export function SearchCars() {
 
     if (!urlReady || branchOnly || !okay || !branchReady) return;
 
-    tnDriveApi
+    let pending = false;
+    async function refresh() {
+      if (pending || !live || document.hidden) return;
+      pending = true;
+      await tnDriveApi
       .availableVehicles(Number(branch.slice(1)), toLocalIso(start), toLocalIso(end), service === "driver")
       .then((rows) => {
         if (!live) return;
+        setSearchError("");
         setAvailableRows((rows || []) as unknown as ApiAvailableVehicle[]);
         setLoadedApi(true);
       })
       .catch((e) => {
         if (live) setSearchError(e?.message || "Không kiểm tra được lịch xe.");
-      });
-
+      }).finally(() => { pending = false; });
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       live = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [urlReady, branch, start, end, branchOnly, okay, branchReady, reloadKey, service, db.settings]);
 
@@ -468,6 +478,7 @@ export function SearchCars() {
               {branchOnly ? "Chưa lọc ngày giờ" : okay ? `${days(start + ":00+07:00", end + ":00+07:00")} ngày thuê` : "—"}
             </span>
           </div>
+          {okay && branchReady && <small>Danh sách xe trống tự cập nhật mỗi 15 giây.</small>}
           {catalogError || searchError ? (
             <Empty title={catalogError || searchError} />
           ) : !activeBranches.length ? (

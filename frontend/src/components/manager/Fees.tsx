@@ -21,6 +21,17 @@ export function FeeRules() {
   const rules = db.fees.filter((x) => x.branchId === branchId);
   const activeCount = rules.filter((x) => x.active).length;
 
+  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
+  const [kindFilter, setKindFilter] = useState("all");
+  const byKind = kindFilter === "all" ? rules : rules.filter((r) => r.kind === kindFilter);
+  const enabled = byKind.filter((r) => r.active).length;
+  const filters = [
+    { key: "all", label: "Tất cả", count: byKind.length },
+    { key: "active", label: "Hiệu lực", count: enabled },
+    { key: "inactive", label: "Ngừng", count: byKind.length - enabled },
+  ] as const;
+  const visibleRules = status === "all" ? byKind : byKind.filter((r) => r.active === (status === "active"));
+
   function hasActiveConflict(kind: FeeRule["kind"], name: string, excludeId?: string) {
     return rules.some(
       (r) =>
@@ -119,10 +130,40 @@ export function FeeRules() {
         </FormPopup>
       }
     >
+      <div
+        role="group"
+        aria-label="Lọc quy tắc phí"
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16 }}
+      >
+        {filters.map(({ key, label, count }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={status === key}
+            className={status === key ? "btn" : "btn btn-secondary"}
+            style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+            onClick={() => setStatus(key)}
+          >
+            {label} ({count})
+          </button>
+        ))}
+        <select
+          aria-label="Lọc theo loại phí"
+          value={kindFilter}
+          onChange={(e) => setKindFilter(e.target.value)}
+          style={{ height: 36, padding: "0 10px", border: "1px solid var(--line)", borderRadius: 8, background: "white", color: "var(--ink)" }}
+        >
+          <option value="all">Tất cả loại phí</option>
+          {Object.entries(KIND_META).map(([key, meta]) => (
+            <option key={key} value={key}>{meta.label}</option>
+          ))}
+        </select>
+      </div>
       <DataTable
+        key={`${status}-${kindFilter}`}
         unit="quy tắc"
         headers={["Loại phí", "Tên hạng mục", "Đơn giá", "Trạng thái", "Thao tác"]}
-        rows={rules.map((x) => {
+        rows={visibleRules.map((x) => {
           const meta = KIND_META[x.kind] ?? { label: x.kind, unit: "" };
           return [
             meta.label,

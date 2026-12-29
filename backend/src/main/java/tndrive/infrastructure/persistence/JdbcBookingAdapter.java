@@ -31,7 +31,7 @@ public final class JdbcBookingAdapter implements BookingPort {
     @Override
     @Transactional
     public HoldReceipt createHold(String phone, long vehicleId, RentalPeriod p, String voucherCode,boolean driver,List<String> extras) {
-        LocalDateTime now = LocalDateTime.now(VN_ZONE);
+
         var cfg = jdbc.queryForMap(
                 "SELECT giu_cho_phut, phan_tram_coc, dem_ve_sinh_phut FROM cau_hinh_he_thong WHERE ma_cau_hinh = 1");
         int holdMinutes = ((Number) cfg.get("giu_cho_phut")).intValue();
@@ -45,6 +45,7 @@ public final class JdbcBookingAdapter implements BookingPort {
         """, (rs, i) -> new Object[]{rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3), rs.getString(4)}, vehicleId);
         if (vehicles.isEmpty()) throw new IllegalArgumentException("Xe không khả dụng");
 
+        LocalDateTime now = LocalDateTime.now(VN_ZONE);
         Object[] v = vehicles.get(0);
         String vehicleStatus = String.valueOf(v[3]);
         if ("can_ve_sinh".equals(vehicleStatus) && p.start().isBefore(now.plusMinutes(buffer))) {

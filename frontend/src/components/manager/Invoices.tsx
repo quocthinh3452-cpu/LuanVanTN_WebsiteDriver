@@ -12,10 +12,15 @@ import {
   ActionIcon,
   Modal,
 } from "../shared/UI";
-import { dt, money } from "@/lib/rules";
+import { bookingStatus, dt, money } from "@/lib/rules";
+
+type BookingFilter = "all" | Booking["status"];
+const bookingFilters: BookingFilter[] = ["all", ...(Object.keys(bookingStatus) as Booking["status"][])];
 
 export function Invoices() {
   const { db, bookings, toast, command } = useScope("manager");
+  const [statusFilter, setStatusFilter] = useState<BookingFilter>("all");
+  const visibleBookings = statusFilter === "all" ? bookings : bookings.filter((b) => b.status === statusFilter);
   const eligible = bookings.filter((b) => b.status === "completed" && b.checkout?.settled);
 
   const [preview, setPreview] = useState<
@@ -67,11 +72,35 @@ export function Invoices() {
           ])}
         />
       </Panel>
-      <Panel title={`Quản lý tất cả đơn thuê chi nhánh (${bookings.length})`}>
+      <Panel title={`Quản lý đơn thuê chi nhánh (${visibleBookings.length}/${bookings.length})`}>
+        <div
+          role="group"
+          aria-label="Lọc nhanh theo trạng thái đơn thuê"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}
+        >
+          {bookingFilters.map((status) => {
+            const selected = statusFilter === status;
+            const label = status === "all" ? "Tất cả" : bookingStatus[status];
+            const count = status === "all" ? bookings.length : bookings.filter((b) => b.status === status).length;
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? "btn" : "btn btn-secondary"}
+                style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+                onClick={() => setStatusFilter(status)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
         <DataTable
+          key={statusFilter}
           unit="đơn"
           headers={["Đơn", "Khách", "Ngày nhận", "Trạng thái", "Thao tác"]}
-          rows={bookings.map((b) => [
+          rows={visibleBookings.map((b) => [
             <b key={b.id}>#{b.id}</b>,
             b.name,
             dt(b.start),

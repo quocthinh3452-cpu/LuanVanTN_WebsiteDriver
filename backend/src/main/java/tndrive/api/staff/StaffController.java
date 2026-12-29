@@ -72,14 +72,22 @@ public class StaffController {
             Object checkinKm,
             Object checkinFuel,
             Object checkinAt,
+            Object checkinStaffId,
+            String checkinStaffName,
+            String checkinPhoto,
+            String checkinNote,
+            Object checkinCollected,
+            Object checkoutStaffId,
             Object checkoutKm,
             Object checkoutFuel,
             Object checkoutAt,
+            Object returnStaffId,
             Object staffId,
             Object driverId,
             String driverName,
             boolean scheduledForMe,
             boolean canCheckIn,
+            String returnCoverReason,
             boolean canCheckOut
     ) {}
 
@@ -143,15 +151,17 @@ public class StaffController {
         if (allowed == null || allowed == 0) throw new SecurityException("Ngoài phạm vi chi nhánh");
     }
 
-    private long authorizeHandover(
+    private record Handover(long staffId, LocalDateTime at) {}
+
+    private Handover authorizeHandover(
             Authentication auth,
             long booking,
             boolean pickup,
-            String expectedDriver) {
+            String expectedDriver, LocalDateTime returnAt) {
 
         var order = jdbc.queryForMap("""
         SELECT ma_chi_nhanh, hinh_thuc, ma_tai_xe,
-               ma_nhan_vien_giao_nhan, trang_thai
+               ma_nhan_vien_giao_nhan, ma_nhan_vien_thu, trang_thai
         FROM don_thue
         WHERE ma_don = ?
         FOR UPDATE
@@ -185,69 +195,58 @@ public class StaffController {
         String requiredStatus =
                 pickup ? "da_xac_nhan" : "dang_thue";
 
+        if (pickup && "da_coc".equals(order.get("trang_thai"))) {
+            throw new IllegalArgumentException("Chưa thể giao xe. Cần duyệt KYC và xác nhận đơn trước khi bàn giao.");
+        }
         if (!requiredStatus.equals(order.get("trang_thai"))) {
             throw new IllegalArgumentException(
                     "Đơn chưa đủ điều kiện hoặc đã được xử lý");
         }
 
-        // Mọi đơn đều phải đúng nhân viên được phân công
-        if (!(order.get("ma_nhan_vien_giao_nhan")
-                instanceof Number owner)
-                || owner.longValue() != staffId) {
-
-            throw new SecurityException(
-                    "Bạn không được phân công cho đơn này");
+        // Người trực cùng chi nhánh chỉ nhận thay nếu người được phân không trực.
+        if (!pickup && order.get("ma_nhan_vien_thu") instanceof Number receiver
+                && receiver.longValue() != staffId && !jdbc.queryForList("""
+                    SELECT ma_lich FROM lich_lam_viec
+                    WHERE ma_chi_nhanh=? AND ma_tai_khoan=? AND trang_thai_cong <> 'vang'
+                      AND bat_dau <= NOW() AND NOW() < ket_thuc FOR UPDATE
+                    """, order.get("ma_chi_nhanh"), receiver.longValue()).isEmpty()) {
+            throw new SecurityException("Nhân viên được phân thu xe đang trực. Liên hệ quản lý để đổi người.");
+        }
+        if (pickup && (!(order.get("ma_nhan_vien_giao_nhan") instanceof Number owner)
+                || owner.longValue() != staffId)) {
+            throw new SecurityException("Bạn không được phân công giao xe cho đơn này");
+        }
+        if (!pickup && jdbc.queryForList("""
+                SELECT ma_bien_ban FROM bien_ban_giao_nhan
+                WHERE ma_don = ? AND loai_bien_ban = 'giao' AND da_xac_nhan = 1
+                FOR UPDATE
+                """, booking).isEmpty()) {
+            throw new IllegalArgumentException("Thiếu biên bản giao xe đã xác nhận");
         }
 
-// Đơn có tài xế phải do chính nhân viên
-// đã Check-in thực hiện Check-out
-        if (driven && !pickup) {
-
-            var giao = jdbc.queryForList("""
-        SELECT ma_nhan_vien
-
-        FROM bien_ban_giao_nhan
-
-        WHERE ma_don = ?
-          AND loai_bien_ban = 'giao'
-          AND da_xac_nhan = 1
-          AND ma_nhan_vien = ?
-
-        FOR UPDATE
-        """, booking, staffId);
-
-            if (giao.isEmpty()) {
-                throw new SecurityException(
-                        "Chỉ nhân viên đã giao xe mới được nhận lại xe");
-            }
-        }
-
-        // Kiểm tra ca làm việc
-        if (pickup || driven) {
-
-            var shifts = jdbc.queryForList("""
-            SELECT l.ma_lich
-            FROM lich_lam_viec l
-            JOIN don_thue d
-                ON l.ma_chi_nhanh = d.ma_chi_nhanh
-            WHERE d.ma_don = ?
-              AND l.ma_tai_khoan = ?
-              AND l.bat_dau <= NOW()
-              AND NOW() < l.ket_thuc
-              AND (
-                  ? = 0 OR (
-                      l.bat_dau <= d.ngay_nhan
-                      AND d.ngay_nhan < l.ket_thuc
-                      AND NOW() < d.ngay_tra
-                  )
+        var shifts = jdbc.queryForList("""
+        SELECT l.ma_lich, NOW() AS checked_at, l.bat_dau, l.ket_thuc
+        FROM lich_lam_viec l
+        JOIN don_thue d
+            ON l.ma_chi_nhanh = d.ma_chi_nhanh
+        WHERE d.ma_don = ?
+          AND l.ma_tai_khoan = ?
+          AND l.trang_thai_cong <> 'vang'
+          AND l.bat_dau <= NOW()
+          AND NOW() < l.ket_thuc
+          AND (
+              ? = 0 OR (
+                  l.bat_dau <= d.ngay_nhan
+                  AND d.ngay_nhan < l.ket_thuc
+                  AND NOW() < d.ngay_tra
               )
-            FOR UPDATE
-            """, booking, staffId, pickup ? 1 : 0);
+          )
+        FOR UPDATE
+        """, booking, staffId, pickup ? 1 : 0);
 
-            if (shifts.isEmpty()) {
-                throw new SecurityException(
-                        "Bạn không có ca trực phù hợp hoặc đã quá giờ trả xe");
-            }
+        if (shifts.isEmpty()) {
+            throw new SecurityException(
+                    pickup ? "Bạn không có ca giao phù hợp hoặc đã quá giờ trả xe" : "Bạn không trong ca trực tại chi nhánh trả xe");
         }
 
         // Kiểm tra tài xế khi bàn giao xe
@@ -312,7 +311,18 @@ public class StaffController {
             }
         }
 
-        return staffId;
+        // Dùng đúng thời điểm kiểm tra ca để ghi biên bản, tránh lệch khi chuyển ca.
+        var shift = shifts.get(0);
+        LocalDateTime checkedAt = sqlTime(shift.get("checked_at"));
+        if (!pickup && (returnAt.isBefore(sqlTime(shift.get("bat_dau")))
+                || !returnAt.isBefore(sqlTime(shift.get("ket_thuc"))))) {
+            throw new IllegalArgumentException("Giờ trả thực tế phải nằm trong ca trực hiện tại của người nhận xe.");
+        }
+        return new Handover(staffId, pickup ? checkedAt : returnAt);
+    }
+
+    private static LocalDateTime sqlTime(Object value) {
+        return value instanceof java.sql.Timestamp ts ? ts.toLocalDateTime() : (LocalDateTime) value;
     }
 
     // 4. Lay danh sach don thue + thong tin KYC + bien ban giao nhan theo chi nhanh
@@ -351,6 +361,10 @@ public class StaffController {
 
            (
                d.trang_thai = 'da_xac_nhan'
+               AND k.trang_thai = 'da_duyet'
+               AND k.ngay_het_han_gplx >= DATE(d.ngay_tra)
+               AND d.ma_nhan_vien_giao_nhan = nv.ma_tai_khoan
+               AND l.trang_thai_cong <> 'vang'
                AND NOW() < d.ngay_tra
                AND l.bat_dau <= NOW()
                AND NOW() < l.ket_thuc
@@ -369,25 +383,30 @@ public class StaffController {
 
            (
                d.trang_thai = 'dang_thue'
-               AND (
-                   (
-                       d.hinh_thuc = 'tu_lai'
-                       AND d.ma_nhan_vien_giao_nhan = nv.ma_tai_khoan
-                   )
-                   OR (
-                       d.hinh_thuc = 'co_tai_xe'
-                       AND EXISTS (
-                           SELECT 1
-                           FROM lich_lam_viec ca
-                           WHERE ca.ma_chi_nhanh = d.ma_chi_nhanh
-                             AND ca.ma_tai_khoan = nv.ma_tai_khoan
-                             AND ca.bat_dau <= NOW()
-                             AND NOW() < ca.ket_thuc
-                       )
-                   )
-               )
+               AND bbg.da_xac_nhan = 1
+               AND bbn.ma_bien_ban IS NULL
+               AND duty.ma_lich IS NOT NULL
+               AND (d.ma_nhan_vien_thu = nv.ma_tai_khoan OR receiver_shift.ma_lich IS NULL)
            ) AS can_check_out,
+           CASE
+             WHEN d.trang_thai <> 'dang_thue' OR duty.ma_lich IS NULL
+               OR receiver_shift.ma_lich IS NOT NULL OR d.ma_nhan_vien_thu = nv.ma_tai_khoan THEN NULL
+             WHEN d.ma_nhan_vien_thu IS NULL THEN 'unassigned'
+             WHEN EXISTS (
+               SELECT 1 FROM lich_lam_viec ca
+               WHERE ca.ma_chi_nhanh=d.ma_chi_nhanh AND ca.ma_tai_khoan=d.ma_nhan_vien_thu
+                 AND ca.trang_thai_cong='vang' AND ca.bat_dau <= NOW() AND NOW() < ca.ket_thuc
+             ) THEN 'absent'
+             WHEN EXISTS (
+               SELECT 1 FROM lich_lam_viec ca
+               WHERE ca.ma_chi_nhanh=d.ma_chi_nhanh AND ca.ma_tai_khoan=d.ma_nhan_vien_thu
+                 AND ca.bat_dau <= d.ngay_tra AND d.ngay_tra < ca.ket_thuc
+                 AND ca.ket_thuc <= NOW()
+             ) THEN 'ended'
+             ELSE 'off'
+           END AS return_cover_reason,
 
+           d.ma_nhan_vien_thu,
            d.ma_nhan_vien_giao_nhan,
            d.ma_tai_xe,
            d.hinh_thuc,
@@ -423,6 +442,14 @@ public class StaffController {
            bbg.so_km AS checkin_km,
            bbg.nhien_lieu_phan_tram AS checkin_fuel,
            bbg.thoi_gian AS checkin_at,
+           bbg.ma_nhan_vien AS checkin_staff_id,
+           giver.ho_ten AS checkin_staff_name,
+           CASE WHEN duty.ma_lich IS NOT NULL AND d.trang_thai = 'dang_thue'
+                THEN JSON_UNQUOTE(JSON_EXTRACT(bbg.anh_hien_trang_urls, '$[0]')) END AS checkin_photo,
+           bbg.tinh_trang_xe AS checkin_note,
+           (SELECT SUM(g.so_tien) FROM giao_dich g WHERE g.ma_don=d.ma_don
+             AND g.loai_giao_dich='tien_con_lai' AND g.trang_thai='thanh_cong') AS checkin_collected,
+           bbn.ma_nhan_vien AS checkout_staff_id,
 
            bbn.so_km AS checkout_km,
            bbn.nhien_lieu_phan_tram AS checkout_fuel,
@@ -457,46 +484,45 @@ public class StaffController {
 
     LEFT JOIN ho_so_kyc k
         ON k.ma_tai_khoan = d.ma_khach_hang
+        AND (d.trang_thai NOT IN ('dang_thue','da_xac_nhan') OR d.ma_nhan_vien_giao_nhan = nv.ma_tai_khoan)
 
     LEFT JOIN bien_ban_giao_nhan bbg
         ON bbg.ma_don = d.ma_don
         AND bbg.loai_bien_ban = 'giao'
 
+    LEFT JOIN tai_khoan giver ON giver.ma_tai_khoan = bbg.ma_nhan_vien
+    LEFT JOIN lich_lam_viec duty ON duty.ma_lich = (
+        SELECT MIN(ca.ma_lich) FROM lich_lam_viec ca
+        WHERE ca.ma_chi_nhanh = d.ma_chi_nhanh AND ca.ma_tai_khoan = nv.ma_tai_khoan
+          AND ca.trang_thai_cong <> 'vang' AND ca.bat_dau <= NOW() AND NOW() < ca.ket_thuc
+    )
+    LEFT JOIN lich_lam_viec receiver_shift ON receiver_shift.ma_lich = (
+        SELECT MIN(ca.ma_lich) FROM lich_lam_viec ca
+        WHERE ca.ma_chi_nhanh=d.ma_chi_nhanh AND ca.ma_tai_khoan=d.ma_nhan_vien_thu
+          AND ca.trang_thai_cong <> 'vang' AND ca.bat_dau <= NOW() AND NOW() < ca.ket_thuc
+    )
     LEFT JOIN bien_ban_giao_nhan bbn
         ON bbn.ma_don = d.ma_don
         AND bbn.loai_bien_ban = 'nhan'
 
-                WHERE d.ma_chi_nhanh = ?
-                  AND (
-                      d.hinh_thuc = 'tu_lai'
-                
-                      OR d.trang_thai NOT IN (
-                          'da_xac_nhan',
-                          'dang_thue'
-                      )
-                
-                      OR (
-                          d.ma_nhan_vien_giao_nhan = nv.ma_tai_khoan
-                
-                          AND (
-                              (
-                                  d.trang_thai = 'da_xac_nhan'
-                                  AND tx.ma_tai_xe IS NOT NULL
-                                  AND l.ma_lich IS NOT NULL
-                              )
-                
-                              OR
-                
-                              (
-                                  d.trang_thai = 'dang_thue'
-                                  AND bbg.da_xac_nhan = 1
-                                  AND bbg.ma_nhan_vien = nv.ma_tai_khoan
-                              )
-                          )
-                      )
-                  )
-                
-                ORDER BY d.ma_don DESC
+    WHERE d.ma_chi_nhanh = ?
+      AND (
+          d.hinh_thuc = 'tu_lai'
+          OR d.trang_thai NOT IN ('da_xac_nhan', 'dang_thue')
+          OR (d.ma_nhan_vien_giao_nhan = nv.ma_tai_khoan
+              AND (d.trang_thai = 'dang_thue' OR (tx.ma_tai_xe IS NOT NULL AND l.ma_lich IS NOT NULL)))
+          OR (d.trang_thai IN ('da_xac_nhan', 'dang_thue') AND (
+              (d.trang_thai = 'dang_thue' AND duty.ma_lich IS NOT NULL)
+              OR EXISTS (
+                  SELECT 1 FROM lich_lam_viec upcoming
+                  WHERE upcoming.ma_chi_nhanh = d.ma_chi_nhanh
+                    AND upcoming.ma_tai_khoan = nv.ma_tai_khoan
+                    AND upcoming.trang_thai_cong <> 'vang'
+                    AND upcoming.bat_dau <= d.ngay_tra AND d.ngay_tra < upcoming.ket_thuc
+              )
+          ))
+      )
+    ORDER BY d.ma_don DESC
     """, (rs, rowNum) -> new StaffBookingItem(
                 rs.getLong("ma_don"),
                 rs.getLong("ma_khach_hang"),
@@ -531,14 +557,22 @@ public class StaffController {
                 rs.getObject("checkin_km"),
                 rs.getObject("checkin_fuel"),
                 rs.getObject("checkin_at"),
+                rs.getObject("checkin_staff_id"),
+                rs.getString("checkin_staff_name"),
+                rs.getString("checkin_photo"),
+                rs.getString("checkin_note"),
+                rs.getObject("checkin_collected"),
+                rs.getObject("checkout_staff_id"),
                 rs.getObject("checkout_km"),
                 rs.getObject("checkout_fuel"),
                 rs.getObject("checkout_at"),
+                rs.getObject("ma_nhan_vien_thu"),
                 rs.getObject("ma_nhan_vien_giao_nhan"),
                 rs.getObject("ma_tai_xe"),
                 rs.getString("ten_tai_xe"),
                 rs.getBoolean("scheduled_for_me"),
                 rs.getBoolean("can_check_in"),
+                rs.getString("return_cover_reason"),
                 rs.getBoolean("can_check_out")
         ), auth.getName(), targetBranch);
     }
@@ -549,7 +583,8 @@ public class StaffController {
             @Min(0) @Max(100) int nhienLieu,
             @NotNull BigDecimal collectedBalance,
             @NotBlank String photoUrl,
-            String driverId
+            String driverId,
+            @jakarta.validation.constraints.Size(max = 255) String conditionNote
     ) {}
 
     @PostMapping("/bookings/{bookingId}/checkin")
@@ -557,11 +592,11 @@ public class StaffController {
     public BookingStatusResponse checkIn(Authentication auth,
                                          @PathVariable long bookingId,
                                          @Valid @RequestBody CheckInRequest r) {
-        long staffId = authorizeHandover(
+        var handover = authorizeHandover(
                 auth,
                 bookingId,
                 true,
-                r.driverId()
+                r.driverId(), null
         );
 
         var rows = jdbc.queryForList("""
@@ -596,12 +631,15 @@ public class StaffController {
 
         jdbc.update("""
             INSERT INTO bien_ban_giao_nhan
-                (ma_don, loai_bien_ban, ma_nhan_vien, so_km, nhien_lieu_phan_tram, tinh_trang_xe, anh_hien_trang_urls, da_xac_nhan)
-            VALUES (?, 'giao', ?, ?, ?, 'Ban giao xe tai chi nhanh', JSON_ARRAY(?), 1)
+                (ma_don, loai_bien_ban, ma_nhan_vien, thoi_gian, so_km, nhien_lieu_phan_tram, tinh_trang_xe, anh_hien_trang_urls, da_xac_nhan)
+            VALUES (?, 'giao', ?, ?, ?, ?, ?, JSON_ARRAY(?), 1)
             ON DUPLICATE KEY UPDATE
+                ma_nhan_vien = VALUES(ma_nhan_vien), thoi_gian = VALUES(thoi_gian),
+                tinh_trang_xe = VALUES(tinh_trang_xe),
                 so_km = VALUES(so_km), nhien_lieu_phan_tram = VALUES(nhien_lieu_phan_tram),
                 anh_hien_trang_urls = VALUES(anh_hien_trang_urls), da_xac_nhan = 1
-            """, bookingId, staffId, r.soKm(), r.nhienLieu(), r.photoUrl());
+            """, bookingId, handover.staffId(), handover.at(), r.soKm(), r.nhienLieu(),
+                r.conditionNote() == null ? "" : r.conditionNote().trim(), r.photoUrl());
 
         int updated = jdbc.update("""
     UPDATE don_thue
@@ -610,7 +648,7 @@ public class StaffController {
     WHERE ma_don = ?
       AND trang_thai = 'da_xac_nhan'
       AND ma_nhan_vien_giao_nhan = ?
-    """, bookingId, staffId);
+    """, bookingId, handover.staffId());
 
         if (updated != 1) {
             throw new IllegalStateException(
@@ -710,11 +748,11 @@ public class StaffController {
     public BookingStatusResponse checkOut(Authentication auth,
                                           @PathVariable long bookingId,
                                           @Valid @RequestBody CheckOutRequest r) {
-        long staffId = authorizeHandover(
+        var handover = authorizeHandover(
                 auth,
                 bookingId,
                 false,
-                null
+                null, r.returnAt()
         );
 
         var rows = jdbc.queryForList("""
@@ -733,12 +771,7 @@ public class StaffController {
             INSERT INTO bien_ban_giao_nhan
                 (ma_don, loai_bien_ban, ma_nhan_vien, thoi_gian, so_km, nhien_lieu_phan_tram, tinh_trang_xe, anh_hien_trang_urls, da_xac_nhan)
             VALUES (?, 'nhan', ?, ?, ?, ?, ?, JSON_ARRAY(?), 1)
-            ON DUPLICATE KEY UPDATE
-                thoi_gian = VALUES(thoi_gian), so_km = VALUES(so_km),
-                nhien_lieu_phan_tram = VALUES(nhien_lieu_phan_tram),
-                tinh_trang_xe = VALUES(tinh_trang_xe),
-                anh_hien_trang_urls = VALUES(anh_hien_trang_urls), da_xac_nhan = 1
-            """, bookingId, staffId, r.returnAt(), r.soKm(), r.nhienLieu(),
+            """, bookingId, handover.staffId(), handover.at(), r.soKm(), r.nhienLieu(),
                 r.damage() ? "Co hu hong can boi thuong" : "Thu hoi xe binh thuong", r.photoUrl());
 
         if (r.extraFee().compareTo(BigDecimal.ZERO) > 0) {

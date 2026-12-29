@@ -1,4 +1,5 @@
 "use client";
+import { ReturnAlert, useReturnClock } from "../shared/ReturnAlert";
 import { useState, useEffect, type FormEvent } from "react";
 import { useScope } from "../shared/helpers";
 import { useStore } from "../shared/Store";
@@ -13,6 +14,7 @@ import { useDispatchFeed } from "./useDispatchFeed";
 const toLocalIso = (val: string) => (val.length === 16 ? `${val}:00` : val);
 
 export function StaffCheckout() {
+  const now = useReturnClock();
   const { db, bookings, session, branchId, mutate, toast } = useScope("staff");
   const { authHeader } = useStore();
   const currentStaff = session?.role === "staff" ? session.personId : "";
@@ -34,9 +36,7 @@ export function StaffCheckout() {
     [fuel, setFuel] = useState(60),
     [submitting, setSubmitting] = useState(false),
     [open, setOpen] = useState(false);
-    const ready = useDispatchFeed(
-  open || submitting
-);
+  const ready = useDispatchFeed(open || submitting);
 
 // Danh sách đơn đã phân công và lịch trả xe
 const plan = bookings
@@ -44,7 +44,7 @@ const plan = bookings
     (x) =>
       ready && !!currentStaff &&
       x.dispatchViewer === currentStaff &&
-      x.assignedStaffId === currentStaff &&
+      (x.canCheckOut === true || x.returnStaffId === currentStaff) &&
       [
         "deposited",
         "kyc-approved",
@@ -64,12 +64,12 @@ const plan = bookings
 
     if (x.status !== "rented") {
       reason = "Chờ bàn giao";
-    } else if (x.canCheckOut !== true) {
-      reason = "Chưa được thu hồi";
+    } else if (!x.canCheckOut) {
+      reason = "Chưa đủ điều kiện thu xe";
     } else if (!vehicle) {
       reason = "Thiếu thông tin xe";
-    } else if (!Number.isSafeInteger(x.checkin?.km)) {
-      reason = "Thiếu km bàn giao";
+    } else if (!x.checkin?.at || !Number.isSafeInteger(x.checkin.km)) {
+      reason = "Thiếu thông tin bàn giao";
     } else if (!policy || (feeError && !open)) {
       reason = "Chưa tải được bảng phí";
     }
@@ -175,6 +175,8 @@ const orders = plan
             ? {
                 ...x,
                 status: "completed" as const,
+                checkoutStaffId: currentStaff,
+                canCheckOut: false,
                 checkout: {
                   km: newKm,
                   fuel,
@@ -208,7 +210,7 @@ const orders = plan
   return (
     <Panel
       title={`Lịch thu hồi xe (${plan.length})`}
-subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp theo giờ trả dự kiến.`}
+      subtitle={`${orders.length} đơn có thể thu hồi ngay. Chỉ nhận thay khi người phụ trách không trực hoặc đơn cũ chưa phân người thu.`}
       action={
         <FormPopup
           inline
@@ -228,6 +230,7 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
   onSubmit={submit}
   className="form-grid"
 >
+  <ReturnAlert booking={b} now={now} staff={currentStaff} />
   {b.driverName && (
     <Notice>
       Tài xế phụ trách · {b.driverName}
@@ -247,7 +250,28 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
                   ))}
                 </select>
               </label>
-              <Field name="original" label="Km lúc nhận" defaultValue={b.checkin?.km} readOnly />
+              {b.checkin && (
+                <section style={{ gridColumn: "1 / -1", padding: 16, border: "1px solid #cfdef1", borderRadius: 12, background: "#f5f9ff" }}>
+                  <strong>Biên bản giao xe · Đơn #{b.id}</strong>
+                  <div style={{ marginTop: 8, display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <div style={{ flex: "1 1 240px", lineHeight: 1.75, overflowWrap: "anywhere" }}>
+                      <b>{car.name} · {car.plate}</b>
+                      <div>Người giao: {b.checkin.staffName || b.checkin.staffId || "Chưa có thông tin"}</div>
+                      <div>Giờ giao thực tế: {b.checkin.at ? dt(b.checkin.at) : "Chưa ghi nhận"}</div>
+                      <div>Đồng hồ: <b>{b.checkin.km.toLocaleString("vi-VN")} km</b> · Nhiên liệu: <b>{Number.isFinite(b.checkin.fuel) ? b.checkin.fuel + "%" : "Chưa ghi nhận"}</b></div>
+                      <div>Thu khi giao: {b.checkin.receipt != null ? money(b.checkin.receipt) : "Không có giao dịch ghi nhận"}</div>
+                      <div>Ghi chú: {b.checkin.note || "Không có ghi chú"}</div>
+                    </div>
+                    {b.checkin.photo.startsWith("https://") ? (
+                      <a href={b.checkin.photo} target="_blank" rel="noopener noreferrer" style={{ color: "var(--blue)" }}>
+                        <img src={b.checkin.photo} alt="Hiện trạng khi giao" referrerPolicy="no-referrer"
+                          style={{ display: "block", width: 170, height: 116, objectFit: "contain", borderRadius: 8 }} />
+                        Xem ảnh gốc ↗
+                      </a>
+                    ) : <span>Không có ảnh bàn giao khả dụng</span>}
+                  </div>
+                </section>
+              )}
               <label className="field">
                 Km khi trả
                 <input
@@ -379,6 +403,7 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
     "Mã đơn",
     "Khách hàng",
     "Xe / biển số",
+    "Người giao xe",
     "Trả dự kiến",
     "Thao tác",
   ]}
@@ -392,12 +417,13 @@ subtitle={`${orders.length} đơn có thể thu hồi ngay. Lịch sắp xếp t
         ? `${vehicle.name} · ${vehicle.plate}`
         : "—",
 
-      dt(x.end),
+      x.checkin?.staffName || x.checkin?.staffId || "—",
+      <div key={x.id + "-due"}>{dt(x.end)}<ReturnAlert booking={x} now={now} staff={currentStaff} /></div>,
 
       <ActionIcon
         key={x.id}
         action="check"
-        label={reason || "Thu hồi xe"}
+        label={reason || (x.returnStaffId && x.returnStaffId !== currentStaff ? "Nhận thay" : "Thu hồi xe")}
         showLabel
         disabled={!!reason || submitting}
         onClick={() => {

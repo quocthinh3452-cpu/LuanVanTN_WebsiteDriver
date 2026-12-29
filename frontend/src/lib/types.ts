@@ -121,15 +121,21 @@ export type Booking = {
   createdAt: string;
   expiresAt: string;
   status: BookingStatus;
+  handoverKyc?: string;
+  paymentReview?: boolean;
+  reviewAmount?: number;
+  returnStaffId?: string;
   assignedStaffId?: string;
   assignedDriverId?: string;
   driverName?: string;
   scheduledForMe?: boolean;
   canCheckIn?: boolean;
+  returnCoverReason?: "ended" | "absent" | "off" | "unassigned";
   canCheckOut?: boolean;
   dispatchViewer?: string;
   refund?: number;
-  checkin?: { km: number; fuel: number; photo: string; collected: number; otp: string; at: string };
+  checkoutStaffId?: string;
+  checkin?: { staffId?: string; staffName?: string; note?: string; receipt?: number; km: number; fuel: number; photo: string; collected: number; otp: string; at: string };
   checkout?: {
     km: number;
     fuel: number;

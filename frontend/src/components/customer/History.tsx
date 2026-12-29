@@ -1,4 +1,5 @@
 "use client";
+import { stamp } from "@/lib/shiftAttendance";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useMemo } from "react";
@@ -24,7 +25,7 @@ const ORDERS_PER_PAGE = 5;
 const NO_SHOW_GRACE_MINUTES = 120;
 
 type PaymentNotice = {
-  state: "success" | "failed" | "invalid_signature";
+  state: "review" | "success" | "failed" | "invalid_signature";
   bookingId: string;
   txnRef: string;
   code: string;
@@ -89,7 +90,7 @@ export function History() {
     if (!rawPayment) return;
 
     const state: PaymentNotice["state"] =
-      rawPayment === "success"
+      rawPayment === "review" ? "review" : rawPayment === "success"
         ? "success"
         : rawPayment === "invalid_signature"
           ? "invalid_signature"
@@ -100,7 +101,9 @@ export function History() {
 
     setPaymentNotice({ state, bookingId, txnRef, code });
 
-    if (state === "success") {
+    if (state === "review") {
+      toast("Giao dịch cần đối soát. Vui lòng không thanh toán lại.", "bad");
+    } else if (state === "success") {
       toast(
         bookingId
           ? `Thanh toán đặt cọc VNPay thành công cho đơn #${bookingId}.`
@@ -125,11 +128,19 @@ export function History() {
     if (!authHeader || !session?.personId) return;
     let live = true;
 
+    const noticeUrl = new URL(window.location.href);
+    let noticeId = noticeUrl.searchParams.get("notice");
     const loadDetails = () => {
       tnDriveApi
         .myBookingDetails(authHeader)
         .then((rows) => {
           if (!live || !Array.isArray(rows)) return;
+          if (noticeId && rows.some((row) => String(row.id) === noticeId)) {
+            setDetailId(noticeId);
+            noticeId = null;
+            noticeUrl.searchParams.delete("notice");
+            window.history.replaceState(window.history.state, "", noticeUrl);
+          }
           const statusMap: Record<string, Booking["status"]> = {
             cho_coc: "holding",
             da_coc: "deposited",
@@ -159,13 +170,15 @@ export function History() {
                 });
               }
 
-              const mappedStatus = statusMap[r.status] || "holding";
+              const mappedStatus = r.status === "cho_coc" && r.expiresAt && stamp(r.expiresAt) <= Date.now()
+                ? "cancelled" : statusMap[r.status] || "holding";
               const total = Number(r.total || 0);
               const deposit = Number(r.deposit || 0);
 
               return {
                 ...oldBooking,
                 id: bookingId,
+                paymentReview: !!r.paymentReview,
                 contractBody: r.contractBody,
                 invoiceNo: r.invoiceNo,
                 invoiceTotal: r.invoiceTotal,
@@ -195,7 +208,7 @@ export function History() {
                   ? new Date(r.createdAt).toISOString()
                   : oldBooking?.createdAt || nowValue(),
                 expiresAt: r.expiresAt
-                  ? new Date(r.expiresAt).toISOString()
+                  ? new Date(stamp(r.expiresAt)).toISOString()
                   : oldBooking?.expiresAt || nowValue(),
                 status: mappedStatus,
                 forfeitedDeposit:
@@ -333,7 +346,14 @@ export function History() {
         }
       />
 
-      {paymentNotice && (
+      {paymentNotice?.state === "review" && (
+        <Notice type="warning">Giao dịch {paymentNotice.txnRef} cần đối soát. Vui lòng kiểm tra đơn và không thanh toán lại.</Notice>
+      )}
+      {mine.filter(b => b.paymentReview).map(b => (
+        <Notice key={b.id} type="warning">Đơn #{b.id} có khoản VNPay đã nhận nhưng chưa áp dụng vào đơn.
+          Chi nhánh cần đối soát để xử lý hoàn tiền. Vui lòng giữ mã giao dịch và không chuyển thêm tiền.</Notice>
+      ))}
+      {paymentNotice && paymentNotice.state !== "review" && (
         <div
           role={paymentNotice.state === "success" ? "status" : "alert"}
           style={{
@@ -385,15 +405,14 @@ export function History() {
                 "Dữ liệu phản hồi không khớp chữ ký HMAC-SHA512 nên hệ thống không cập nhật trạng thái đơn thuê."
               ) : (
                 <>
-                  {getVnpayFailureMessage(paymentNotice.code)} Đơn vẫn giữ chỗ trong thời hạn còn lại để bạn
-                  thử thanh toán lại.
+                  {getVnpayFailureMessage(paymentNotice.code)} Kiểm tra trạng thái đơn và thời hạn giữ chỗ trước khi thử lại.
                 </>
               )}
             </div>
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {paymentNotice.state === "failed" && paymentNotice.bookingId && (
+            {paymentNotice.state === "failed" && mine.some(b => b.id === paymentNotice.bookingId && b.status === "holding" && !b.paymentReview) && (
               <Link
                 className="btn"
                 href={`/customer/thanh-toan-coc?don=${encodeURIComponent(paymentNotice.bookingId)}`}

@@ -95,7 +95,7 @@ export function PlanDialog({ edit, now, month, person, close }: {
 }
 
 export function AttendanceDialog({ shifts, close }: { shifts: Shift[]; close: (saved?: boolean) => void }) {
-  const { command, toast } = useScope("manager");
+  const { command, toast, bookings } = useScope("manager");
   const one = shifts[0], many = shifts.length > 1;
   const [absent,setAbsent] = useState(false);
   const [saving,setSaving] = useState(false);
@@ -108,9 +108,22 @@ export function AttendanceDialog({ shifts, close }: { shifts: Shift[]; close: (s
   const total = absent ? 0 : minutes.reduce((a,b) => a+b,0);
   const overtime = stamp(start) < stamp(one.start) || stamp(end) > stamp(one.end);
 
+  // Biên bản giao và nhận có thể do hai người khác nhau ký.
+  const events = bookings.flatMap((b) => [
+    { person: b.checkin?.staffId, time: b.checkin?.at, label: "Giao xe" },
+    { person: b.checkoutStaffId, time: b.checkout?.at, label: "Nhận xe" },
+  ].flatMap(({ person, time, label }) => {
+    if (!person || !time) return [];
+    const at = stamp(time);
+    const shift = shifts.find(s => s.branchId === b.branchId && s.personId === person &&
+      stamp(s.start) <= at && at < stamp(s.end));
+    return shift ? [{ at, shift, label, order: b.id.replace(/^o/, ""), time }] : [];
+  })).sort((a, b) => a.at - b.at);
+  const conflict = !many && events.find(({ at }) => absent || at < stamp(start) || at >= stamp(end));
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (saving || !command) return;
+    if (saving || !command || conflict) return;
     const note = str(new FormData(e.currentTarget),"attendanceNote");
     if (!absent && (minutes.some(v => !(v > 0)) || !Number.isInteger(pause) || pause < 0 ||
       intervals.some(([a,b]) => b > Date.now() || b-a > 16 * 3600000)))
@@ -137,9 +150,26 @@ export function AttendanceDialog({ shifts, close }: { shifts: Shift[]; close: (s
       <div className="tn-shift-summary">
         {shifts.map(s => <p key={s.id}><strong>{s.personName} · {s.personId}</strong> · {showTime(s.start)} → {showTime(s.end)}</p>)}
       </div>
+      {events.length > 0 && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <strong>Biên bản giao nhận đã xác nhận ({events.length})</strong>
+          <div style={{ maxHeight: 150, overflowY: "auto", margin: "8px 0" }}>
+            {events.map(({ shift, label, order, time }) => (
+              <p key={label + order}>
+                {many && (shift.personName + " · ")}{label} đơn #{order} · {showTime(time)}
+              </p>
+            ))}
+          </div>
+          {!many && <Notice type={conflict ? "error" : "warning"}>
+            {conflict && ("Kiểm tra lại đơn #" + conflict.order + ". ")}
+            Ca có biên bản nên không thể ghi vắng. Giờ vào phải trước hoặc bằng lần giao nhận đầu tiên,
+            giờ ra phải sau lần cuối cùng.
+          </Notice>}
+        </div>
+      )}
       {!many && <label className="field">Kết quả ca
         <select value={absent ? "absent" : "worked"} onChange={e => setAbsent(e.target.value === "absent")}>
-          <option value="worked">Có làm</option><option value="absent">Vắng cả ca</option>
+          <option value="worked">Có làm</option><option value="absent" disabled={events.length > 0}>Vắng cả ca</option>
         </select>
       </label>}
       {!absent && <>
@@ -158,7 +188,7 @@ export function AttendanceDialog({ shifts, close }: { shifts: Shift[]; close: (s
           {Number.isFinite(total) && total >= 0 ? `Tổng thực làm cả ca · ${hours(total)}` : "Kiểm tra giờ làm và phút nghỉ."}
         </Notice>
       </div>
-      <FormActions disabled={!command || saving} label={absent ? "Ghi vắng" : `Chốt công ${shifts.length} ca`} />
+      <FormActions disabled={!command || saving || !!conflict} label={absent ? "Ghi vắng" : `Chốt công ${shifts.length} ca`} />
     </form>
   </Modal>;
 }

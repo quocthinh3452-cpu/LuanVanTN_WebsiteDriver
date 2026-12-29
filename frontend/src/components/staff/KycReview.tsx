@@ -20,6 +20,7 @@ import {
 } from "../shared/UI";
 import { dt, bookingTotal, dateOnly, getPhoto, isImage, makeId, money, nowValue, phoneValid } from "@/lib/rules";
 import { uploadImage } from "@/lib/media";
+import { stamp } from "@/lib/shiftAttendance";
 import { apiFetch, tnDriveApi } from "@/lib/api";
 
 export function mergeStaffApiBookings(
@@ -44,7 +45,9 @@ export function mergeStaffApiBookings(
 
   let nextPeople = [...prev.people];
   let nextVehicles = [...prev.vehicles];
-  let nextKycs = [...prev.kycs];
+  // A second order can hide the same customer's documents from this shift.
+  const refreshedCustomers = new Set(rows.map((r) => "u" + r.customerId));
+  let nextKycs = prev.kycs.filter((k) => !refreshedCustomers.has(k.personId));
   let nextTasks = prev.tasks.filter((t) => t.branchId !== branchId);
   const apiBookings: Booking[] = [];
 
@@ -119,8 +122,6 @@ export function mergeStaffApiBookings(
         reason: r.kycReason || "",
       };
       nextKycs = [kycItem, ...nextKycs.filter((x) => x.personId !== personId)];
-    } else {
-      nextKycs = nextKycs.filter((x) => x.personId !== personId);
     }
 
     const mappedStatus = statusMap[r.status] || "holding";
@@ -128,17 +129,25 @@ export function mergeStaffApiBookings(
     const deposit = Number(r.deposit || 0);
     const oldBooking = prev.bookings.find((b) => b.id === bookingId);
 
+    const end = String(r.endAt || "");
+    const returnDay = /Z$|[+-]\d\d:?\d\d$/.test(end)
+      ? new Date(end).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" })
+      : end.slice(0, 10);
+    const insufficient = !returnDay || !r.gplxExpiry || String(r.gplxExpiry).slice(0, 10) < returnDay;
     apiBookings.push({
+      handoverKyc: r.kycStatus === "da_duyet" && insufficient ? "expired" : r.kycStatus,
       driverName: r.driverName || undefined,
 
 scheduledForMe: r.scheduledForMe === true,
 
 canCheckIn: r.canCheckIn === true,
 
+returnCoverReason: r.canCheckOut === true ? r.returnCoverReason : undefined,
 canCheckOut: r.canCheckOut === true,
 
 dispatchViewer: currentStaffId,
 
+returnStaffId: r.returnStaffId ? "u" + r.returnStaffId : undefined,
 assignedStaffId: r.staffId
   ? "u" + r.staffId
   : undefined,
@@ -153,7 +162,7 @@ assignedDriverId: r.driverId
       name: r.customerName || "Khách hàng",
       phone: r.customerPhone || "",
       start: r.startAt ? new Date(r.startAt).toISOString() : nowValue(),
-      end: r.endAt ? new Date(r.endAt).toISOString() : nowValue(),
+      end: r.endAt ? new Date(stamp(String(r.endAt))).toISOString() : nowValue(),
       service: r.service === "co_tai_xe" ? "driver" : "self",
       addons: oldBooking?.addons || [],
       voucher: oldBooking?.voucher || "",
@@ -166,17 +175,22 @@ assignedDriverId: r.driverId
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : nowValue(),
       expiresAt: r.expiresAt ? new Date(r.expiresAt).toISOString() : nowValue(),
       status: mappedStatus,
+      checkoutStaffId: r.checkoutStaffId ? "u" + r.checkoutStaffId : undefined,
       checkin:
         r.checkinKm != null
           ? {
               km: Number(r.checkinKm),
-              fuel: Number(r.checkinFuel ?? 100),
-              photo: "checkin.jpg",
+              fuel: r.checkinFuel == null ? NaN : Number(r.checkinFuel),
+              staffId: r.checkinStaffId ? "u" + r.checkinStaffId : undefined,
+              staffName: r.checkinStaffName || "",
+              note: r.checkinNote || "",
+              receipt: r.checkinCollected == null ? undefined : Number(r.checkinCollected),
+              photo: r.checkinPhoto || "",
               collected: Math.max(0, total - deposit),
               otp: "",
-              at: r.checkinAt ? new Date(r.checkinAt).toISOString() : nowValue(),
+              at: r.checkinAt ? new Date(r.checkinAt).toISOString() : "",
             }
-          : oldBooking?.checkin,
+          : undefined,
       checkout:
         r.checkoutKm != null
           ? {
@@ -191,7 +205,7 @@ assignedDriverId: r.driverId
           : oldBooking?.checkout,
     });
 
-    if (r.staffId && ["kyc-approved", "rented"].includes(mappedStatus)) {
+    if (r.staffId && ["deposited", "kyc-approved", "rented"].includes(mappedStatus)) {
       nextTasks.push({
         id: makeId("TASK"),
         bookingId,
@@ -251,7 +265,11 @@ export function StaffKYC() {
       .catch(() => {});
   }, [authHeader, branchId]);
 
-  const b = pending.find((b) => b.id === id) || pending[0];
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("don");
+    if (requested) setId(requested);
+  }, []);
+  const b = id ? pending.find((b) => b.id === id) : pending[0];
   const k = b ? db.kycs.find((k) => k.personId === b.personId) : undefined;
   const [docs, setDocs] = useState<Record<string, string>>({}),
     [docsError, setDocsError] = useState(""),
@@ -438,6 +456,15 @@ export function StaffKYC() {
     const numericBranchId = Number(String(branchId).replace(/\D/g, "")) || 1;
     const currentStaff = session?.role === "staff" ? session.personId : "s1";
 
+    async function refreshAfterReview() {
+      try {
+        const rows = await tnDriveApi.staffBookings(authHeader!, numericBranchId);
+        mutate((prev) => mergeStaffApiBookings(prev, rows, currentStaff, branchId));
+      } catch {
+        toast("Đã lưu kết quả. Hãy tải lại trang để cập nhật danh sách.", "bad");
+      }
+    }
+
     if (approve) {
       if (!licenseChecked) {
         toast("Cần xác nhận đã đối chiếu ảnh GPLX, CCCD và hạng bằng lái.", "bad");
@@ -456,12 +483,8 @@ export function StaffKYC() {
       try {
         if (!authHeader || numericCustomerId <= 0) throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
         await tnDriveApi.approveKyc(authHeader, numericCustomerId, numericBranchId);
-        mutate((d) => ({
-          ...d,
-          bookings: d.bookings.map((x) => (x.id === b.id ? { ...x, status: "kyc-approved" as const } : x)),
-          kycs: d.kycs.map((x) => (x.id === k.id ? { ...x, status: "approved" as const, reason: "" } : x)),
-        }));
-        toast("Đã phê duyệt hồ sơ KYC. Chờ quản lý phân công nhân viên giao xe.");
+        toast("Đã duyệt KYC. Kiểm tra lịch và điều kiện bàn giao xe.");
+        await refreshAfterReview();
         setId("");
       } catch (err: any) {
         toast(err?.message || "Phê duyệt KYC thất bại.", "bad");
@@ -477,12 +500,7 @@ export function StaffKYC() {
       try {
         if (!authHeader || numericCustomerId <= 0) throw Error("Phiên đăng nhập hoặc hồ sơ không hợp lệ");
         await tnDriveApi.rejectKyc(authHeader, numericCustomerId, numericBranchId, reason.trim());
-        mutate((d) => ({
-          ...d,
-          kycs: d.kycs.map((x) =>
-            x.id === k.id ? { ...x, status: "rejected" as const, reason: reason.trim() } : x,
-          ),
-        }));
+        await refreshAfterReview();
         toast("Đã từ chối hồ sơ KYC. Đơn thuê được giữ cọc để chờ khách bổ sung giấy tờ.");
       } catch (err: any) {
         toast(err?.message || "Từ chối KYC thất bại.", "bad");

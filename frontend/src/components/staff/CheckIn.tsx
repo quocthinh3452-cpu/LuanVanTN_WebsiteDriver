@@ -1,5 +1,7 @@
 "use client";
 
+import { kycLabel, kycReady } from "@/lib/handoverKyc";
+
 import { useState, type FormEvent } from "react";
 import { useScope, num } from "../shared/helpers";
 import { useStore } from "../shared/Store";
@@ -45,8 +47,8 @@ export function StaffCheckin() {
       const vehicle = db.vehicles.find((v) => v.id === x.vehicleId);
       let reason = "";
 
-      if (x.status === "deposited") {
-        reason = "Chờ duyệt KYC";
+      if (!kycReady(x)) {
+        reason = "Chưa thể giao";
       } else if (x.service === "driver" && !x.assignedDriverId) {
         reason = "Chờ phân tài xế";
       } else if (!vehicle) {
@@ -79,6 +81,7 @@ export function StaffCheckin() {
     const fuel = num(f, "fuel");
     const collected = num(f, "collected");
     const photo = getPhoto(f, "photo");
+    const conditionNote = String(f.get("conditionNote") || "").trim();
 
     if (!Number.isFinite(km) || km < car.km) {
       toast("Số km khi bàn giao phải lớn hơn hoặc bằng số km hiện tại.", "bad");
@@ -109,6 +112,7 @@ export function StaffCheckin() {
         soKm: km,
         nhienLieu: fuel,
         collectedBalance: collected,
+        conditionNote,
         driverId: b.service === "driver" ? b.assignedDriverId : undefined,
         photoUrl: uploaded,
       });
@@ -126,6 +130,9 @@ export function StaffCheckin() {
                   km,
                   fuel,
                   photo: uploaded,
+                  staffId: currentStaff,
+                  note: conditionNote,
+                  receipt: collected,
                   collected,
                   otp: "", // Giữ trường bắt buộc của kiểu Booking hiện tại.
                   at: nowValue(),
@@ -211,6 +218,8 @@ export function StaffCheckin() {
                 defaultValue={car.fuel}
                 required
               />
+              <Field name="conditionNote" label="Ghi chú khi giao xe (nếu có)" maxLength={255}
+                placeholder="Ví dụ: Có vết xước nhỏ ở cửa sau bên trái" />
               <Upload name="photo" label="Ảnh hiện trạng/vết xước" required />
               <Field
                 name="collected"
@@ -240,6 +249,7 @@ export function StaffCheckin() {
           "Xe / biển số",
           "Tài xế",
           "Giờ nhận",
+          "KYC",
           "Thao tác",
         ]}
         rows={plan.map(({ x, vehicle, reason }) => [
@@ -250,6 +260,16 @@ export function StaffCheckin() {
             ? x.driverName || x.assignedDriverId || "Chưa phân"
             : "Tự lái",
           dt(x.start),
+          <div key={"kyc-" + x.id}>
+            <strong>{kycLabel(x)}</strong>
+            {x.status === "deposited" && x.handoverKyc === "cho_duyet" ? (
+              <div><a className="btn btn-secondary" href={"/staff/tham-dinh-kyc?don=" + encodeURIComponent(x.id)}>Thẩm định KYC</a></div>
+            ) : !kycReady(x) && (
+              <div><small>{x.handoverKyc === "da_duyet" || x.handoverKyc === "cho_duyet"
+                ? "Kiểm tra lại xác nhận đơn và hồ sơ."
+                : "Nhắc khách mở Hồ sơ KYC và bổ sung giấy tờ."}</small></div>
+            )}
+          </div>,
           <ActionIcon
             key={x.id}
             action="approve"

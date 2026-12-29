@@ -7,12 +7,50 @@ import { futureDate } from "./time";
 import { Button, Panel, Field, Select, Notice, Pill, DataTable, FormActions, FormPopup } from "./UI";
 import { makeId, money, requirePositive } from "@/lib/rules";
 
+const voucherFilters = ["Tất cả", "Đang chạy", "Sắp mở", "Hết hạn", "Hết lượt", "Tắt"] as const;
+type VoucherFilter = (typeof voucherFilters)[number];
+
+function voucherStatus(v: Voucher, now: number): Exclude<VoucherFilter, "Tất cả"> {
+  if (!v.active) return "Tắt";
+  if (Date.parse(v.start) > now) return "Sắp mở";
+  if (Date.parse(v.end) < now) return "Hết hạn";
+  if (v.used >= v.quota) return "Hết lượt";
+  return "Đang chạy";
+}
+
+const filterStyle = {
+  height: 36, padding: "0 10px", border: "1px solid var(--line)", borderRadius: 8,
+  color: "var(--ink)", background: "white", maxWidth: "100%",
+};
+
+function codeKey(code: string) {
+  return code.toUpperCase().replace(/[\s-]+/g, "");
+}
+
 export function InternalVoucher({ role }: { role: Role }) {
   const { db, branchId, mutate, toast, command } = useScope(role),
     [scope, setScope] = useState<"global" | "branch">(role === "admin" ? "global" : "branch"),
     [open, setOpen] = useState(false);
 
   const vouchers = db.vouchers.filter((v) => role === "admin" || v.branchId === branchId);
+
+  const [filter, setFilter] = useState<VoucherFilter>("Tất cả");
+  const [scopeFilter, setScopeFilter] = useState("all");
+  const [discountFilter, setDiscountFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const keyword = codeKey(query);
+  const canFilter = role === "manager" || role === "admin";
+  const activeFilter = canFilter ? filter : "Tất cả";
+  const matches = role === "admin" ? vouchers.filter((v) => {
+    if (discountFilter !== "all" && v.type !== discountFilter) return false;
+    if (keyword && !codeKey(v.code).includes(keyword)) return false;
+    if (scopeFilter === "all") return true;
+    if (scopeFilter === "global" || scopeFilter === "branch") return v.scope === scopeFilter;
+    return v.scope === "branch" && scopeFilter === `branch:${v.branchId}`;
+  }) : vouchers;
+  const now = Date.now();
+  const rows = matches.map((v) => ({ v, status: voucherStatus(v, now) }));
+  const visibleRows = activeFilter === "Tất cả" ? rows : rows.filter((row) => row.status === activeFilter);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -65,7 +103,7 @@ export function InternalVoucher({ role }: { role: Role }) {
 
   return (
     <Panel
-      title={`Danh sách chương trình khuyến mãi (${vouchers.length})`}
+      title={`Danh sách chương trình khuyến mãi (${visibleRows.length === vouchers.length ? vouchers.length : `${visibleRows.length}/${vouchers.length}`})`}
       subtitle="Mã Voucher duy nhất giữa toàn hệ thống và từng chi nhánh; phạm vi và thời hạn được kiểm tra trước khi giữ chỗ."
       action={
         <FormPopup inline open={open} onOpenChange={setOpen} title="Tạo voucher mới" trigger="Thêm Voucher">
@@ -104,10 +142,72 @@ export function InternalVoucher({ role }: { role: Role }) {
         </FormPopup>
       }
     >
+      {role === "admin" && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+          <select
+            aria-label="Phạm vi voucher"
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value)}
+            style={filterStyle}
+          >
+            <option value="all">Tất cả phạm vi</option>
+            <option value="global">Toàn hệ thống</option>
+            <option value="branch">Tất cả mã riêng của chi nhánh</option>
+            <optgroup label="Mã riêng từng chi nhánh">
+              {db.branches.map((b) => (
+                <option key={b.id} value={`branch:${b.id}`}>{b.name}</option>
+              ))}
+            </optgroup>
+          </select>
+          <select
+            aria-label="Loại giảm giá"
+            value={discountFilter}
+            onChange={(e) => setDiscountFilter(e.target.value)}
+            style={filterStyle}
+          >
+            <option value="all">Tất cả loại giảm giá</option>
+            <option value="percent">Giảm theo phần trăm</option>
+            <option value="fixed">Giảm số tiền cố định</option>
+          </select>
+          <input
+            type="search"
+            aria-label="Tìm mã voucher"
+            placeholder="Tìm mã voucher"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ ...filterStyle, flex: "1 1 200px", minWidth: 0 }}
+          />
+        </div>
+      )}
+      {canFilter && (
+        <div
+          role="group"
+          aria-label="Lọc nhanh theo trạng thái voucher"
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}
+        >
+          {voucherFilters.map((label) => {
+            const selected = activeFilter === label;
+            const count = label === "Tất cả" ? rows.length : rows.filter((row) => row.status === label).length;
+            return (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={selected}
+                className={selected ? "btn" : "btn btn-secondary"}
+                style={{ minHeight: 36, padding: "6px 12px", fontSize: 14 }}
+                onClick={() => setFilter(label)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
       <DataTable
+        key={JSON.stringify([activeFilter, scopeFilter, discountFilter, keyword])}
         unit="voucher"
         headers={["Mã giảm giá", "Phạm vi", "Giảm", "Đơn tối thiểu", "Lượt dùng", "Trạng thái", "Thao tác"]}
-        rows={vouchers.map((v) => [
+        rows={visibleRows.map(({ v, status }) => [
           <b key={v.id}>{v.code}</b>,
           v.scope === "global"
             ? "Toàn hệ thống"
@@ -116,15 +216,7 @@ export function InternalVoucher({ role }: { role: Role }) {
           money(v.minSpend),
           v.used + "/" + v.quota,
           <Pill key={v.id} tone={v.active ? "green" : "gray"}>
-            {!v.active
-              ? "Tắt"
-              : Date.parse(v.start) > Date.now()
-                ? "Sắp mở"
-                : Date.parse(v.end) < Date.now()
-                  ? "Hết hạn"
-                  : v.used >= v.quota
-                    ? "Hết lượt"
-                    : "Đang chạy"}
+            {status}
           </Pill>,
           <div className="row-actions" key={v.id}>
             <Button
